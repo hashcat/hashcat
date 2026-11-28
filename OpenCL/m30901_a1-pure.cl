@@ -5,7 +5,6 @@
 
 //#define NEW_SIMD_CODE
 
-#define SECP256K1_TMPS_TYPE PRIVATE_AS
 
 #ifdef KERNEL_STATIC
 #include M2S(INCLUDE_PATH/inc_vendor.h)
@@ -66,10 +65,6 @@ KERNEL_FQ KERNEL_FA void m30901_mxx (KERN_ATTR_BASIC ())
     w[idx] = pws[gid].i[idx];
   }
 
-  secp256k1_t preG; // need to change SECP256K1_TMPS_TYPE above to: PRIVATE_AS
-
-  set_precomputed_basepoint_g (&preG);
-
   /**
    * loop
    */
@@ -126,7 +121,7 @@ KERNEL_FQ KERNEL_FA void m30901_mxx (KERN_ATTR_BASIC ())
     u32 x[8] = { 0 };
     u32 y[8] = { 0 };
 
-    point_mul_xy (x, y, prv_key, &preG);
+    point_mul_g (x, y, prv_key, (GLOBAL_AS const u32 *) d_extra0_buf);
 
     // to the address hash
 
@@ -180,10 +175,6 @@ KERNEL_FQ KERNEL_FA void m30901_sxx (KERN_ATTR_BASIC ())
     w[idx] = pws[gid].i[idx];
   }
 
-  secp256k1_t preG; // need to change SECP256K1_TMPS_TYPE above to: PRIVATE_AS
-
-  set_precomputed_basepoint_g (&preG);
-
   /**
    * loop
    */
@@ -240,7 +231,7 @@ KERNEL_FQ KERNEL_FA void m30901_sxx (KERN_ATTR_BASIC ())
     u32 x[8] = { 0 };
     u32 y[8] = { 0 };
 
-    point_mul_xy (x, y, prv_key, &preG);
+    point_mul_g (x, y, prv_key, (GLOBAL_AS const u32 *) d_extra0_buf);
 
     // to the address hash
 

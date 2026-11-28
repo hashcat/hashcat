@@ -641,6 +641,7 @@ typedef enum hc_dev_buf
   HC_DEV_BUF_PCFG_POOL,
   HC_DEV_BUF_PCFG_WMAP,
   HC_DEV_BUF_SWEEP_BUF,
+  HC_DEV_BUF_GTABLE,
   HC_DEV_BUF_CNT,
 
 } hc_dev_buf_t;
@@ -822,6 +823,11 @@ typedef enum opts_type
 
   // Use a lower hash list size threshold for decoders that do substantial work per record.
   OPTS_TYPE_HASH_DECODE_EXPENSIVE    = (1ULL << 35),
+
+  // The mode multiplies the fixed secp256k1 base point G and wants the precomputed comb table
+  // (see secp256k1_comb.h) bound to the extra0 kernel buffer slot, uploaded once at device init.
+  // The slot is exclusive with the salt sweep, see the check in backend_session_begin ().
+  OPTS_TYPE_SECP256K1_GTABLE         = (1ULL << 36),
 
                                                      // like a hook12 kernel but without extra buffers.
                                                      // but unlike a hook kernel this kernel is called for every _loop iteration offset
@@ -2764,6 +2770,11 @@ typedef struct backend_ctx
   char              **opencl_platforms_version;
 
   cl_device_type      opencl_device_types_filter;
+
+  // The fixed-base comb table of the secp256k1 raw-key modes, built once per session and
+  // uploaded to every device, see secp256k1_comb.h
+
+  u32                *secp256k1_gtable_host;
 
 } backend_ctx_t;
 
