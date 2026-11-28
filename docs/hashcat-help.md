@@ -68,7 +68,7 @@ Usage: hashcat [options]... hash|hashfile|hccapxfile [dictionary|mask|directory]
      --induction-dir             | Dir  | Specify the induction directory for loopback     | --induction=inducts
      --outfile-check-dir         | Dir  | Directory to monitor for 3rd party outfiles      | --outfile-check-dir=x
      --cache-path                | Dir  | Specify the directory hashcat caches in          | --cache-path=/mnt/hccache
-     --profile-dir               | Dir  | Specify the directory for potfiles and sessions  | --profile-dir=/mnt/hcdata
+     --profile-dir               | Dir  | Installed layout with potfiles and sessions here | --profile-dir=/mnt/hcdata
      --logfile-disable           |      | Disable the logfile                              |
      --eapol-message-pair        | Num  | Load only EAPOL message pairs matching X         | --eapol-message-pair=2
      --nonce-error-corrections   | Num  | BF size range to replace AP's nonce last bytes   | --nonce-error-corrections=16
@@ -216,6 +216,7 @@ device. That is the one to use for a fast hash.
   9 | Association
  10 | PRINCE, chains of wordlist words make the candidates
  12 | Hybrid, the mask positions the word
+ 13 | Token Mask, each position draws a whole token from its charset
 
 - [ Built-in Charsets ] -
 
@@ -265,6 +266,7 @@ Hardware reached through an assimilation bridge is selected by the hash-mode, ne
   PCFG + ruleset   | MD5   | hashcat -a 4 -m 0 example0.hash /path/to/ruleset
   Table            | MD5   | hashcat -a 5 -m 0 example0.hash example.dict tables/leetspeak-common.table tables/toggle.table
   PRINCE           | MD5   | hashcat -a 10 -m 0 example0.hash example.dict
+  Token Mask       | MD5   | hashcat -a 13 -m 0 example0.hash ?1?1?1 -1 tokensets/emoji.tokenset
   Combinator       | MD5   | hashcat -a 1 -m 0 example0.hash example.dict example.dict
   Generic          | $1$   | hashcat -a 8 -m 500 example500.hash feeds/feed_wordlist.so 1word.dict -r rules/best66.rule
   Association      | $1$   | hashcat -a 9 -m 500 example500.hash 1word.dict -r rules/best66.rule

@@ -28,11 +28,12 @@ OPDATA_MAGIC = b"opdata01"
 
 OPDATA_LEN_MIN = 8 + 8 + 16 + 16 + 32
 
-# the salt and the data field of hash-mode 8200, in bytes, from the token lengths in
-# src/modules/module_08200.c
+# the salt and the data field of hash-mode 8200, in bytes, and its largest iteration count, from the
+# token lengths in src/modules/module_08200.c
 
 SALT_LEN = 16
 DATA_LEN_MAX = 1024
+ITERATIONS_MAX = 999999
 
 
 def profile_file(path: str) -> str:
@@ -72,6 +73,8 @@ def hash_line(profile: dict) -> str:
 
   if iterations < 1: raise ValueError("the iteration count is %d" % iterations)
 
+  if iterations > ITERATIONS_MAX: raise ValueError("the iteration count is %d, hash-mode 8200 takes at most %u" % (iterations, ITERATIONS_MAX))
+
   blob = base64.b64decode(profile["masterKey"], validate = True)
 
   if blob[0:8] != OPDATA_MAGIC:    raise ValueError("the master key does not start with opdata01")
@@ -101,6 +104,13 @@ def main() -> int:
       print(hash_line(read_profile(profile_file(path))))
     except (OSError, ValueError, KeyError, TypeError, binascii.Error) as e:
       print("%s: %s" % (path, e), file = sys.stderr)
+
+      rc = 1
+    except Exception as e:
+      # A vault is a folder somebody downloaded, so whatever its profile raises has to stay with that
+      # path: an iteration count of 1e400 raises OverflowError, and deeply nested JSON RecursionError.
+
+      print("%s: cannot be read as a profile: %s" % (path, type(e).__name__), file = sys.stderr)
 
       rc = 1
 

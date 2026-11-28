@@ -177,6 +177,7 @@ int user_options_init (hashcat_ctx_t *hashcat_ctx)
   user_options->self_test                  = SELF_TEST;
   user_options->separator                  = SEPARATOR;
   user_options->session                    = PROGNAME;
+  user_options->session_alloc              = NULL;
   user_options->show                       = SHOW;
   user_options->skip                       = SKIP;
   user_options->slow_candidates            = SLOW_CANDIDATES;
@@ -212,6 +213,7 @@ void user_options_destroy (hashcat_ctx_t *hashcat_ctx)
   hcfree (user_options->hc_argv_alias);
 
   hcfree (user_options->lookup_alias);
+  hcfree (user_options->session_alloc);
 
   option_table_destroy (hashcat_ctx);
 
@@ -718,6 +720,15 @@ int user_options_sanity (hashcat_ctx_t *hashcat_ctx)
         show_error = false;
       }
     }
+    else if (user_options->attack_mode == ATTACK_MODE_TOKENMASK)
+    {
+      // the mask, and settings after it
+
+      if (user_options->hc_argc >= 1)
+      {
+        show_error = false;
+      }
+    }
     else if (user_options->attack_mode == ATTACK_MODE_HYBRID1)
     {
       // at least one wordlist, and the mask
@@ -803,6 +814,15 @@ int user_options_sanity (hashcat_ctx_t *hashcat_ctx)
     else if (user_options->attack_mode == ATTACK_MODE_PRINCE)
     {
       // at least the wordlist, and settings after it
+
+      if (user_options->hc_argc >= 1)
+      {
+        show_error = false;
+      }
+    }
+    else if (user_options->attack_mode == ATTACK_MODE_TOKENMASK)
+    {
+      // the mask, and settings after it
 
       if (user_options->hc_argc >= 1)
       {
@@ -903,6 +923,15 @@ int user_options_sanity (hashcat_ctx_t *hashcat_ctx)
         show_error = false;
       }
     }
+    else if (user_options->attack_mode == ATTACK_MODE_TOKENMASK)
+    {
+      // the hash file and the mask, with settings after it
+
+      if (user_options->hc_argc >= 2)
+      {
+        show_error = false;
+      }
+    }
     else if (user_options->attack_mode == ATTACK_MODE_HYBRID1)
     {
       // the hash file, at least one wordlist, and the mask
@@ -962,74 +991,97 @@ int user_options_sanity (hashcat_ctx_t *hashcat_ctx)
 
 void user_options_session_auto (hashcat_ctx_t *hashcat_ctx)
 {
+  const char *mode = NULL;
   user_options_t *user_options = hashcat_ctx->user_options;
+
+  // Use dedicated session names for these operations
+  // when --session is not explicitly specified
 
   if (strcmp (user_options->session, PROGNAME) == 0)
   {
     if (user_options->benchmark == true)
     {
       user_options->session = "benchmark";
-    }
-
-    if (user_options->hash_info > 0)
-    {
-      user_options->session = "hash_info";
-    }
-
-    if (user_options->usage > 0)
-    {
-      user_options->session = "usage";
+      return;
     }
 
     if (user_options->speed_only == true)
     {
       user_options->session = "speed_only";
+      return;
     }
 
     if (user_options->progress_only == true)
     {
       user_options->session = "progress_only";
-    }
-
-    if (user_options->total_candidates == true)
-    {
-      user_options->session = "candidates";
-    }
-
-    if (user_options->keyspace == true)
-    {
-      user_options->session = "keyspace";
-    }
-
-    if (user_options->lookup != NULL)
-    {
-      user_options->session = "lookup";
+      return;
     }
 
     if (user_options->stdout_flag == true)
     {
       user_options->session = "stdout";
+      return;
     }
 
     if (user_options->backend_info > 0)
     {
       user_options->session = "backend_info";
+      return;
     }
+  }
 
-    if (user_options->show == true)
-    {
-      user_options->session = "show";
-    }
+  if (user_options->hash_info > 0)
+  {
+    mode = "hash_info";
+  }
 
-    if (user_options->left == true)
-    {
-      user_options->session = "left";
-    }
+  if (user_options->usage > 0)
+  {
+    mode = "usage";
+  }
 
-    if (user_options->identify == true)
-    {
-      user_options->session = "identify";
-    }
+  if (user_options->total_candidates == true)
+  {
+    mode = "candidates";
+  }
+
+  if (user_options->keyspace == true)
+  {
+    mode = "keyspace";
+  }
+
+  if (user_options->lookup != NULL)
+  {
+    mode = "lookup";
+  }
+
+  if (user_options->show == true)
+  {
+    mode = "show";
+  }
+
+  if (user_options->left == true)
+  {
+    mode = "left";
+  }
+
+  if (user_options->identify == true)
+  {
+    mode = "identify";
+  }
+
+  if (mode != NULL)
+  {
+    // Operations such as --show and --left should work without requiring
+    // users to manually specify a different session name when hashcat is
+    // already running.
+    //
+    // Append the operation name to avoid session conflicts, whether
+    // --session is explicitly specified or the default name is used.
+
+    hc_asprintf (&user_options->session_alloc, "%s.%s", user_options->session, mode);
+
+    user_options->session = user_options->session_alloc;
   }
 }
 
@@ -1078,7 +1130,7 @@ static void user_options_alias_attack_mode (hashcat_ctx_t *hashcat_ctx)
 
   const bool hybrid_takes_rules = (hybrid_is_typed == true) && (rules_given == true);
 
-  if ((attack_mode != ATTACK_MODE_COMBI) && (attack_mode != ATTACK_MODE_HYBRID1) && (attack_mode != ATTACK_MODE_HYBRID2) && (attack_mode != ATTACK_MODE_PCFG) && (attack_mode != ATTACK_MODE_TABLE) && (attack_mode != ATTACK_MODE_PRINCE) && (mask_takes_rules == false) && (hybrid_takes_rules == false)) return;
+  if ((attack_mode != ATTACK_MODE_COMBI) && (attack_mode != ATTACK_MODE_HYBRID1) && (attack_mode != ATTACK_MODE_HYBRID2) && (attack_mode != ATTACK_MODE_PCFG) && (attack_mode != ATTACK_MODE_TABLE) && (attack_mode != ATTACK_MODE_PRINCE) && (attack_mode != ATTACK_MODE_TOKENMASK) && (mask_takes_rules == false) && (hybrid_takes_rules == false)) return;
 
   // The argument count was checked against the mode the user typed, so anything that did not pass
   // that check is left alone for the error to be reported the way it always was.
@@ -1208,22 +1260,27 @@ static void user_options_alias_attack_mode (hashcat_ctx_t *hashcat_ctx)
   }
   else
   {
-    // -a 4 and -a 5 are feed attacks whose feed is already known, so the whole rewrite is the feed
-    // name in front of the work arguments. What follows it is what that feed reads either way: for
-    // pcfg a ruleset and settings, for table the wordlists, the table and settings.
+    // -a 4, -a 5, -a 10 and -a 13 are feed attacks whose feed is already known, so the whole rewrite is
+    // the feed name in front of the work arguments. What follows it is what that feed reads either way:
+    // for pcfg a ruleset and settings, for table the wordlists and the table, for prince a wordlist, and
+    // for tokenmask the mask.
+
+    char *feed_name = "table";
 
     if (attack_mode == ATTACK_MODE_PCFG)
     {
-      hc_argv[hc_argc_new] = "pcfg";
+      feed_name = "pcfg";
     }
     else if (attack_mode == ATTACK_MODE_PRINCE)
     {
-      hc_argv[hc_argc_new] = "prince";
+      feed_name = "prince";
     }
-    else
+    else if (attack_mode == ATTACK_MODE_TOKENMASK)
     {
-      hc_argv[hc_argc_new] = "table";
+      feed_name = "tokenmask";
     }
+
+    hc_argv[hc_argc_new] = feed_name;
 
     hc_argc_new++;
 
@@ -3033,6 +3090,17 @@ int user_options_check_files (hashcat_ctx_t *hashcat_ctx)
 
         return -1;
       }
+
+      // The log is opened for every line it gets, and an xz or zstd one would refuse each of them.
+
+      const char *container = hc_path_container_name (logfile_ctx->logfile);
+
+      if ((strcmp (container, "xz") == 0) || (strcmp (container, "zstd") == 0))
+      {
+        event_log_error (hashcat_ctx, "%s: Cannot append to an existing %s file. Decompress it or choose another file.", logfile_ctx->logfile, container);
+
+        return -1;
+      }
     }
     else
     {
@@ -3080,6 +3148,22 @@ int user_options_check_files (hashcat_ctx_t *hashcat_ctx)
       if (hc_path_write (outfile_ctx->filename) == false)
       {
         event_log_error (hashcat_ctx, "%s: %s", outfile_ctx->filename, strerror (errno));
+
+        return -1;
+      }
+
+      // A crack goes only to an outfile that is a plain file, so a compressed one would lose every
+      // crack. --stdout can append to a gzip file. Nothing can append to xz or zstd.
+
+      const char *container = hc_path_container_name (outfile_ctx->filename);
+
+      const bool stdout_gzip = (user_options->stdout_flag == true) && (strcmp (container, "gzip") == 0);
+
+      if ((container[0] != 0) && (stdout_gzip == false))
+      {
+        event_log_error (hashcat_ctx, "%s: Cannot append to an existing %s file. Decompress it or choose another file.", outfile_ctx->filename, container);
+
+        status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_COMMAND);
 
         return -1;
       }

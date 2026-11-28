@@ -241,6 +241,7 @@ typedef enum mem_source
   MEM_SOURCE_EXTENSION = 3,   // CL_DEVICE_GLOBAL_FREE_MEMORY_AMD
   MEM_SOURCE_HWMON     = 4,   // the hardware monitor's used-memory reading
   MEM_SOURCE_PROBE     = 5,   // measured by allocating until it fails
+  MEM_SOURCE_DRM       = 6,   // DRM_XE_DEVICE_QUERY_MEM_REGIONS, the xe kernel driver's own VRAM accounting
 
 } mem_source_t;
 
@@ -428,6 +429,7 @@ typedef enum attack_mode
   ATTACK_MODE_ASSOCIATION = 9,
   ATTACK_MODE_PRINCE      = 10,
   ATTACK_MODE_HYBRID      = 12,
+  ATTACK_MODE_TOKENMASK   = 13,
   ATTACK_MODE_NONE        = 100
 
 } attack_mode_t;
@@ -1765,9 +1767,10 @@ typedef struct curve_point
   u32       remaining;
 
   // When the point was taken, which is what turns a window of seconds into a span of candidates.
-  // The curve itself is in candidates and knows nothing about the clock.
+  // It is the running time of the attack in milliseconds, see status_get_msec_real (), which leaves
+  // out the time spent paused. The curve itself is in candidates and knows nothing about the clock.
 
-  time_t    when;
+  double    msec_real;
 
   // Whether this point lies on the curve this attack is walking. A run restarted on a list an
   // earlier run already cracked re-walks those candidates with the answers sitting in the potfile,
@@ -3301,6 +3304,7 @@ typedef struct user_options
   const char  *rule_buf_l;
   const char  *rule_buf_r;
   const char  *session;
+  char        *session_alloc;
   char        *encrypt_with_pubkey;
   u32          attack_mode;
 

@@ -307,7 +307,13 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
   status_ctx->run_thread_level1 = true;
   status_ctx->run_thread_level2 = true;
 
-  status_ctx->devices_status = STATUS_INIT;
+  // How the round before this one ended, which a mask passed over for its length hands on, see below.
+
+  const u32 devices_status_prev = status_ctx->devices_status;
+
+  // A quit is kept for the check ahead of autotune, see outer_loop ().
+
+  if (status_ctx->devices_status != STATUS_ABORTED) status_ctx->devices_status = STATUS_INIT;
 
   logfile_generate_subid (hashcat_ctx);
 
@@ -378,7 +384,23 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
 
   status_ctx->words_base_given = 0;
 
-  if (mask_ctx_update_loop (hashcat_ctx) == -1) return 0;
+  // A mask passed over for its length, which mask_ctx_update_loop () counts in lookup.skipped, is a
+  // round that never starts, so the queue stands as the round before it left it. Left in STATUS_INIT,
+  // a queue whose last mask is passed over would end as an error, because EVENT_OUTERLOOP_FINISHED
+  // turns STATUS_INIT into STATUS_ERROR, and would keep its restore file. A queue that runs no round
+  // at all does end that way, and so does a mask that fails for any other reason. Only STATUS_INIT is
+  // replaced, because a quit, a runtime limit or a crack that another thread set meanwhile stands.
+
+  const u32 masks_skipped = mask_ctx->lookup.skipped;
+
+  if (mask_ctx_update_loop (hashcat_ctx) == -1)
+  {
+    const bool passed_over = (mask_ctx->lookup.skipped > masks_skipped);
+
+    if ((passed_over == true) && (status_ctx->devices_status == STATUS_INIT)) status_ctx->devices_status = devices_status_prev;
+
+    return 0;
+  }
 
   // A mask that failed only skips its round, so its error code must not outlive the next round that
   // does run. It is still set at the end when no round ran after it. A bridge unit that failed before
@@ -667,6 +689,19 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
   }
   #endif
 
+  // A quit while this round was set up ends it ahead of autotune, which looks at no run flag. This
+  // round and the loops above it raised some of the run flags again, so they are cleared once more,
+  // or every later round of a queue would be set up only to end here as well.
+
+  if (status_ctx->devices_status == STATUS_ABORTED)
+  {
+    myabort (hashcat_ctx);
+
+    logfile_sub_msg ("STOP");
+
+    return 0;
+  }
+
   /**
    * limit kernel loops by the amplification count we have from:
    * - straight_ctx, combinator_ctx or mask_ctx for fast hashes
@@ -788,7 +823,11 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
 
   status_ctx->finished_pending = false;
 
-  status_ctx->devices_status = STATUS_RUNNING;
+  // A quit during autotune, or one sent from the EVENT_CRACKER_STARTING handler, has cleared the run
+  // flags already, and the threads below stop at once. The round has to end as aborted, not as
+  // exhausted.
+
+  if (status_ctx->devices_status != STATUS_ABORTED) status_ctx->devices_status = STATUS_RUNNING;
 
   // A status snapshot taken between rounds borrows its strings from hashcat_status_final, and
   // status_status_destroy () reads this flag to decide whether to free them. The keypress and monitor
@@ -883,6 +922,22 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
     myabort_finish (hashcat_ctx);
   }
 
+  // A bypass ends the round and not the queue, and bypass () clears both requests, so a checkpoint or
+  // a finish seen here was asked for after it. It stops the queue all the same, and the run has to
+  // end as stopped by it rather than as bypassed, which would read as having run out.
+
+  if (status_ctx->devices_status == STATUS_BYPASS)
+  {
+    if ((status_ctx->checkpoint_shutdown == true) || (status_ctx->checkpoint_taken == true))
+    {
+      myabort_checkpoint (hashcat_ctx);
+    }
+    else if (status_ctx->finish_shutdown == true)
+    {
+      myabort_finish (hashcat_ctx);
+    }
+  }
+
   if ((status_ctx->devices_status != STATUS_CRACKED)
    && (status_ctx->devices_status != STATUS_ERROR)
    && (status_ctx->devices_status != STATUS_ABORTED)
@@ -901,7 +956,8 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
     // therefore, they will end up (if no other error occurred) as STATUS_EXHAUSTED.
     // however, that can create confusion in hashcats RC, because exhausted translates to RC = 1.
     // but then having RC = 1 does not match our exception if we use for speed-only and progress-only.
-    // to get hashcat to return RC = 0 we have to set it to CRACKED or BYPASS
+    // to get hashcat to return RC = 0 we set it to BYPASS, which hashcat_session_execute () maps to 0
+    // for these two options only
     // note: other options like --show, --left, --benchmark, --keyspace, --backend-info, etc.
     // do not reach this section of the code, they've returned already with rc 0.
 
@@ -1212,7 +1268,11 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
   user_options_t       *user_options        = hashcat_ctx->user_options;
   user_options_extra_t *user_options_extra  = hashcat_ctx->user_options_extra;
 
-  status_ctx->devices_status = STATUS_INIT;
+  // myabort () marks a quit in devices_status, and the session acts on it between the startup phases
+  // below, none of which looks at a run flag. A status set over it here would leave the quit to be
+  // noticed only once the attack starts.
+
+  if (status_ctx->devices_status != STATUS_ABORTED) status_ctx->devices_status = STATUS_INIT;
 
   //status_ctx->run_main_level1   = true;
   status_ctx->run_main_level2   = true;
@@ -1520,6 +1580,17 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
     outer_loop_destroy (hashcat_ctx);
 
     return 0;
+  }
+
+  /**
+   * a potfile that cannot take a crack stops the run before the kernels are built
+   */
+
+  if (potfile_write_check (hashcat_ctx) == -1)
+  {
+    outer_loop_destroy (hashcat_ctx);
+
+    return -1;
   }
 
   /**
@@ -1897,6 +1968,16 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
 
   EVENT (EVENT_BRIDGES_SALT_POST);
 
+  // A quit while the hashes were loaded and the attack was set up. The kernel builds below can take
+  // minutes on a cold cache.
+
+  if (status_ctx->devices_status == STATUS_ABORTED)
+  {
+    outer_loop_destroy (hashcat_ctx);
+
+    return 0;
+  }
+
   /**
    * inform the user
    */
@@ -1935,6 +2016,17 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
   }
 
   EVENT (EVENT_BACKEND_SESSION_POST);
+
+  // A quit during the kernel builds, which nothing interrupts, ends the session once they are done.
+
+  if (status_ctx->devices_status == STATUS_ABORTED)
+  {
+    backend_session_destroy (hashcat_ctx);
+
+    outer_loop_destroy (hashcat_ctx);
+
+    return 0;
+  }
 
   /**
    * create self-test threads
@@ -2010,9 +2102,18 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
       }
     }
 
-    status_ctx->devices_status = STATUS_INIT;
+    if (status_ctx->devices_status != STATUS_ABORTED) status_ctx->devices_status = STATUS_INIT;
 
     EVENT (EVENT_SELFTEST_FINISHED);
+  }
+
+  if (status_ctx->devices_status == STATUS_ABORTED)
+  {
+    backend_session_destroy (hashcat_ctx);
+
+    outer_loop_destroy (hashcat_ctx);
+
+    return 0;
   }
 
   /**
@@ -2485,7 +2586,7 @@ int hashcat_session_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder
    * restore
    */
 
-  if (restore_ctx_init (hashcat_ctx, argc, argv) == -1) return -1;
+  if (restore_ctx_init (hashcat_ctx, argc, argv, install_folder, shared_folder) == -1) return -1;
 
   // --restore has printed the command line the restore file holds and nothing else may run. Stopping
   // here rather than further down is the point: user_options_preprocess has not run, so nothing has
@@ -3523,12 +3624,19 @@ int hashcat_session_execute (hashcat_ctx_t *hashcat_ctx)
 
   if (rc_final == 0)
   {
+    // A run that ends bypassed has gone as far as its queue goes without cracking every hash, which
+    // is what exhausted says. --speed-only and --progress-only end bypassed once their measurement is
+    // done, see inner2_loop (), and for them that is success.
+
+    const bool measure_only = (user_options->speed_only == true) || (user_options->progress_only == true);
+
     if (status_ctx->devices_status == STATUS_ABORTED_FINISH)      rc_final = RC_FINAL_ABORT_FINISH;
     if (status_ctx->devices_status == STATUS_ABORTED_RUNTIME)     rc_final = RC_FINAL_ABORT_RUNTIME;
     if (status_ctx->devices_status == STATUS_ABORTED_CHECKPOINT)  rc_final = RC_FINAL_ABORT_CHECKPOINT;
     if (status_ctx->devices_status == STATUS_ABORTED)             rc_final = RC_FINAL_ABORT;
     if (status_ctx->devices_status == STATUS_QUIT)                rc_final = RC_FINAL_ABORT;
     if (status_ctx->devices_status == STATUS_EXHAUSTED)           rc_final = RC_FINAL_EXHAUSTED;
+    if (status_ctx->devices_status == STATUS_BYPASS)              rc_final = (measure_only == true) ? RC_FINAL_OK : RC_FINAL_EXHAUSTED;
     if (status_ctx->devices_status == STATUS_CRACKED)             rc_final = RC_FINAL_OK;
     if (status_ctx->devices_status == STATUS_ERROR)               rc_final = RC_FINAL_ERROR;
   }
@@ -3545,11 +3653,12 @@ int hashcat_session_execute (hashcat_ctx_t *hashcat_ctx)
     if (backend_ctx->self_test_warnings    == true)               rc_final = -11;
   }
 
-  // special case for --stdout
+  // special case for --stdout, whose candidates are done when they run out or when a library caller
+  // bypasses the last item
 
   if (user_options->stdout_flag == true)
   {
-    if (status_ctx->devices_status == STATUS_EXHAUSTED)
+    if ((status_ctx->devices_status == STATUS_EXHAUSTED) || (status_ctx->devices_status == STATUS_BYPASS))
     {
       rc_final = 0;
     }
