@@ -6,7 +6,7 @@ This document explains how to build and use the hashcat Rust plugin on Linux, Wi
 
 1. **Install Rust**
 
-   Rust **1.85 or newer** is required. The crates use Rust edition 2024, which Cargo supports from version 1.85. Earlier versions cannot parse their `Cargo.toml` files. The build checks the installed version and reports when it is too old.
+   Rust **1.85 or newer** is required. The crates use Rust edition 2024, which Cargo supports from version 1.85. Earlier versions cannot parse the crates' `Cargo.toml` files. The build checks the installed version and reports when it is too old.
 
    This version is newer than the packages in some distributions. Ubuntu 24.04 ships 1.75, for instance, so install Rust through `rustup` rather than the package manager.
 
@@ -143,7 +143,7 @@ This document explains how to build and use the hashcat Rust plugin on Linux, Wi
 
 ## macOS
 
-hashcat does not provide prebuilt macOS binaries, so both the bridge and plugin must be built locally.
+Hashcat does not provide prebuilt macOS binaries, so both the bridge and plugin must be built locally.
 
 1. Follow the same steps as in the **Linux** section.
 2. On macOS, Rust produces `.dylib` files. After building a customized plugin with `cargo build --release`, either:

@@ -9,13 +9,13 @@ are all simplifications.
 
 ## 1. How the bridge runs your plugin
 
-hashcat starts one Python process per CPU thread. Each one loads your plugin and then answers batches
-of candidates over a pipe until the run ends. hashcat itself links no Python library and is built
+Hashcat starts one Python process per CPU thread. Each one loads your plugin and then answers batches
+of candidates over a pipe until the run ends. Hashcat itself links no Python library and is built
 without Python headers.
 
 Each process is an ordinary interpreter started from `PATH`, so your plugin runs under the environment
 you activated, imports whatever an ordinary script could import, and needs no locking of its own. The
-processes share nothing, which is what lets them use every core whatever your plugin imports.
+processes share nothing, allowing them to use every core regardless of what your plugin imports.
 
 ```
 hashcat                           Python/hcworker.py x N
@@ -42,10 +42,10 @@ ST_PASS = "<the password that produces it>"
 ```
 
 `calc_hash()` computes one password against one salt and returns the part of the hash line before the
-`*`, as hashcat will compare it. Returning a list of up to 32 values instead is allowed, for a
+`*`. That is the value hashcat compares. Returning a list of up to 32 values instead is allowed, for a
 password that can match in more than one form.
 
-`ST_HASH` and `ST_PASS` are the self-test pair. hashcat runs it on every unit before the run and
+`ST_HASH` and `ST_PASS` are the self-test pair. Hashcat runs it on every unit before the run and
 refuses to start without them, because a plugin that computes the wrong thing otherwise looks like a
 run that cracks nothing.
 
@@ -98,7 +98,7 @@ Anything the fixed fields cannot hold goes in the mode's own esalt, whose layout
 defines. `extract_esalts()` turns it into Python objects, and the result lands under `salt["esalt"]`.
 Fixed fields stay at the top level, so the two namespaces do not collide.
 
-Mode 73000 keeps a 16-byte surrogate in `salt_buf` for grouping hashes. Its original hash and salt strings are retained at their actual lengths and packed for the worker, where `extract_esalts()` puts the real data under `salt["esalt"]`. `hcshared.get_salt_buf()` returns that salt:
+Mode 73000 keeps a 16-byte surrogate in `salt_buf` for grouping hashes. The original hash and salt strings are retained at their actual lengths and packed for the worker, where `extract_esalts()` puts the real data under `salt["esalt"]`. `hcshared.get_salt_buf()` returns that salt:
 
 ```python
 def calc_hash(password: bytes, salt: dict) -> str:
@@ -158,8 +158,8 @@ Keep your work in a file of your own. `Python/generic_hash.py` is a template tha
 
 ## 6. A generic mode or a mode of your own
 
-A generic mode is for prototyping. It avoids writing any C, at the cost of a hash line that carries
-the original encoded format on both sides of a `*`, and of having no mode number of its own.
+A generic mode is for prototyping. It avoids writing C. In exchange, the hash line carries the
+original encoded format on both sides of a `*`, and the algorithm has no mode number of its own.
 
 A dedicated mode is a C module plus this bridge. It decodes the hash line into fields, reassembles the
 correct format after a crack, gets a mode number that tests can name, and can tune its own workload.
@@ -185,12 +185,12 @@ print(myplugin.calc_hash(b"hashcat", salt))
 That is the whole harness. For a mode with a real esalt, build the same dictionary your
 `extract_esalts()` would have produced.
 
-Inside hashcat there is nothing to turn on: an exception prints its traceback and stops the run, and
-anything your plugin prints goes to standard error rather than into the protocol.
+Inside hashcat, no additional setting is needed: an exception prints its traceback and stops the
+run, and anything your plugin prints goes to standard error rather than into the protocol.
 
 ## 8. Upgrading from hashcat 7
 
-hashcat 7 had two Python modes with different parallel designs, and a plugin had to be written against
+Hashcat 7 had two Python modes with different parallel designs, and a plugin had to be written against
 one of them. Hashcat 8 has one bridge, which starts an ordinary interpreter per CPU thread. The
 following is what that changes.
 
@@ -271,8 +271,9 @@ needed to cross compile for Windows, and no `python3-dev` is needed on Linux.
 
 ### What it is worth
 
-Measured with the shipped plugin, which is `sha256(salt + password)` and then 10000 rounds of sha256.
-Each figure is the range over three runs, and the interpreter is the same on both sides of a row.
+The measurements use the shipped plugin, which computes `sha256(salt + password)` and then 10000
+rounds of sha256. Each figure is the range over three runs, and the interpreter is the same on both
+sides of a row.
 
 ```
                                                     hashcat 7   hashcat 8
@@ -288,20 +289,20 @@ would load a free-threaded interpreter. On such an interpreter hashcat 7's 73000
 72000's figure was not hashcat's fault: hashlib's OpenSSL bindings hold a lock, so free threads inside
 one interpreter ran barely faster than one. Every other row is 73000 against 73000.
 
-Windows moved most. Mode 73000's `multiprocessing` pool could not be used there, so it reported
-"falling back to single-threaded mode" and ran on one core. macOS had the same fallback, which is why
-its only hashcat 7 figure comes from 72000.
+Windows showed the largest gain. Mode 73000's `multiprocessing` pool could not be used there, so it
+reported "falling back to single-threaded mode" and ran on one core. macOS had the same fallback,
+which is why its only hashcat 7 figure comes from 72000.
 
 The last row has no before figure because there was nothing to run. With only the system Python present,
 hashcat 7's build skipped both Python bridges and said "Python headers not found", so the mode did not
 exist on that machine. It runs there now, and as fast as it does on the pyenv interpreter above it.
 
-A plugin whose candidates are cheap gains more again, from the batch size rather than from the process
-model. Mode 72000 handed a unit 8 candidates per launch, and one launch is one round trip, so a plugin
-computing a single sha256 spent its time in the protocol. The limit is 1024 now. On the same 28 threads
-that is 611 kH/s against 16 kH/s under a limit of 8, and mode 74000's Rust bridge had the same limit and
-gains the same way.
+A plugin with cheap candidate computations gains even more from the batch size rather than the
+process model. Mode 72000 handed a unit 8 candidates per launch, and one launch is one round trip, so
+a plugin computing a single sha256 spent its time in the protocol. The limit is 1024 now. On the same
+28 threads, throughput is 611 kH/s with the new limit, compared with 16 kH/s under a limit of 8.
+Mode 74000's Rust bridge had the same limit and gains the same way.
 
-Worth knowing if you are tuning: autotune settles at about seven tenths of that limit, and it gets there
+When tuning, note that autotune settles at about seven tenths of that limit, and it gets there
 by timing the mode's loop kernel, which for a bridged mode is empty. So the figure does not depend on
 what your plugin costs, and `-n` with `--force` is what overrides it.

@@ -1,6 +1,6 @@
 # Compression libraries
 
-hashcat reads compressed wordlists, hash lists and rule files through external libraries. It neither includes nor links against their code. Each library is loaded when its format is first used, so hashcat starts and runs normally on a system where none are installed.
+Hashcat reads compressed wordlists, hash lists and rule files through external libraries. It neither includes nor links against their code. Each library is loaded when its format is first used, so hashcat starts and runs normally on a system where none are installed.
 
 | format | libraries tried in order | project |
 | --- | --- | --- |
@@ -26,11 +26,11 @@ Both libraries were previously compiled into hashcat. A system that supported th
 
 ## Seeking inside a compressed wordlist
 
-hashcat does not necessarily read a wordlist from beginning to end. Each device processes a different range of the keyspace, while a restored session or a run using `--skip` can begin in the middle. hashcat must therefore seek to a wordlist line by number.
+Hashcat does not necessarily read a wordlist from beginning to end. Each device processes a different range of the keyspace, while a restored session or a run using `--skip` can begin in the middle. Hashcat must therefore seek to a wordlist line by number.
 
 A plain wordlist can seek directly to a byte offset. In a compressed stream, the decoded content at a position depends on everything before it. Reaching line ten million can therefore require decoding and discarding every preceding line. Each device pays that cost independently, so a run on eight GPUs can decode the same prefix eight times before trying its first candidate.
 
-A wordlist compressed into independent pieces avoids this problem. A `.zst` file can contain multiple frames and an `.xz` file multiple blocks, each of which can be decoded without reading the preceding pieces. hashcat can begin with the piece containing the requested line and continue from there.
+A wordlist compressed into independent pieces avoids this problem. A `.zst` file can contain multiple frames and an `.xz` file multiple blocks, each of which can be decoded without reading the preceding pieces. Hashcat can begin with the piece containing the requested line and continue from there.
 
 The first read records the location of each piece in the same seek database used for line offsets. Later runs reuse that index.
 
@@ -40,7 +40,7 @@ By default, `xz` writes the entire file as one block. When configured to use mul
 
     xz -T0 wordlist
 
-This is the same option commonly used to improve compression speed, so an `.xz` file created on a multicore system is often already seekable. Option `--block-size` sets the granularity directly, and a smaller block means less to walk through after a seek:
+This is the same option commonly used to improve compression speed, so an `.xz` file created on a multicore system is often already seekable. Option `--block-size` sets the granularity directly, and a smaller block leaves less data to decode after a seek:
 
     xz -T0 --block-size=8MiB wordlist
 
@@ -48,7 +48,7 @@ An `.xz` file stores its block index at the end, allowing hashcat to read the of
 
 ### zstd
 
-Tool `zstd` writes one frame for the whole file, even with `-T0`. `pzstd`, which ships with Zstandard, writes one frame per chunk:
+The `zstd` tool writes one frame for the whole file, even with `-T0`. `pzstd`, which ships with Zstandard, writes one frame per chunk:
 
     pzstd -p 8 wordlist
 
@@ -84,15 +84,15 @@ Replacing one of them with a newer build is supported, and is the way to pick up
 
 The remainder of this section applies to a locally built Windows copy of hashcat, which includes none of these libraries. The folder holding `hashcat.exe` is searched first, and hashcat removes the current working directory from the DLL search path. `PATH` remains in the standard Windows search order, but placing the DLL next to `hashcat.exe` is the predictable choice. Two of the three projects publish a Windows build themselves:
 
-**xz**, for `.xz` files. From https://github.com/tukaani-project/xz/releases take the `xz-<version>-windows.zip` and copy `bin_x86-64\liblzma.dll` next to `hashcat.exe`. The release is signed, and the `.sig` file beside it can be checked if you want to.
+**xz**, for `.xz` files. From https://github.com/tukaani-project/xz/releases, take the `xz-<version>-windows.zip` and copy `bin_x86-64\liblzma.dll` next to `hashcat.exe`. The release is signed, and the `.sig` file beside it can be checked if you want to.
 
-**Zstandard**, for `.zst` files. From https://github.com/facebook/zstd/releases take the `zstd-v<version>-win64.zip` and copy `dll\libzstd.dll` next to `hashcat.exe`.
+**Zstandard**, for `.zst` files. From https://github.com/facebook/zstd/releases, take the `zstd-v<version>-win64.zip` and copy `dll\libzstd.dll` next to `hashcat.exe`.
 
 Neither file requires installation or registration. Copying it into the hashcat directory makes it available.
 
-**A local build requires a trusted zlib DLL for `.gz` files.** The zlib project publishes source code but no official Windows binaries. hashcat can use a `zlib1.dll` already installed by other software. It requires only zlib 1.2.3.3 or newer.
+**A local build requires a trusted zlib DLL for `.gz` files.** The zlib project publishes source code but no official Windows binaries. Hashcat can use a `zlib1.dll` already installed by other software. It requires only zlib 1.2.3.3 or newer.
 
-This document does not recommend an unofficial source for `zlib1.dll`. hashcat loads the DLL into a process handling your hashes, and a copy beside the executable takes precedence over system copies. Its provenance therefore matters. If no trusted `zlib1.dll` is available, recompress the input as `.xz` or `.zst`, for which the upstream projects publish signed Windows builds.
+This document does not recommend an unofficial source for `zlib1.dll`. Hashcat loads the DLL into a process handling your hashes, and a copy beside the executable takes precedence over system copies. Its provenance therefore matters. If no trusted `zlib1.dll` is available, recompress the input as `.xz` or `.zst`, for which the upstream projects publish signed Windows builds.
 
 ## Licensing of the shipped copies
 

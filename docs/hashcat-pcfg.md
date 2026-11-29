@@ -77,7 +77,7 @@ UUUUUU  0.0099566830879285681
 LLLLLU  0.0013423768152759595
 ```
 
-Mask `LLLLLL` leaves a six-letter word lowercase and is the most common case. Mask `ULLLLL` capitalizes its first letter. This is why `monkey` and `Monkey` are one entry in `Alpha/6.txt` and not two: the ruleset stores the word once and the shape decides the case.
+Mask `LLLLLL` leaves a six-letter word lowercase and is the most common case. Mask `ULLLLL` capitalizes its first letter. This is why `monkey` and `Monkey` share one entry in `Alpha/6.txt`: the ruleset stores the word once, and the shape determines its capitalization.
 
 So `monkey12` is `A6` + `C6` + `D2`, and its probability is:
 
@@ -87,9 +87,9 @@ P(A6D2) x P("monkey") x P("LLLLLL") x P("12")
 
 The result is `0.0378 x 0.00263 x 0.865 x 0.0817`, or approximately one in 142,000. Every candidate receives such a value, and the attack enumerates them from highest to lowest probability.
 
-hashcat reads the directories in the table above, along with `Grammar` and, for the `M` structure, `Omen`. A ruleset from the trainer also has `Prince`, `Masks`, `Emails` and `Websites` directories and a `config.ini`. hashcat ignores those, so you can delete them if you want the ruleset smaller.
+Hashcat reads the directories in the table above, along with `Grammar` and, for the `M` structure, `Omen`. A ruleset from the trainer also has `Prince`, `Masks`, `Emails` and `Websites` directories and a `config.ini`. Hashcat ignores those, so you can delete them if you want the ruleset smaller.
 
-A ruleset does not have to be a directory. The whole of it in one `.tar.xz` works wherever a ruleset is named, and a ruleset trained on `example.dict` is 3.2 MB as a directory and 275 KB as one file:
+A ruleset can also be stored in a single `.tar.xz` archive. The archive works wherever a ruleset is named, and a ruleset trained on `example.dict` is 3.2 MB as a directory and 275 KB as one file:
 
 ```
 tar cf - -C /path/to/ruleset . | xz -9 > ruleset.tar.xz
@@ -97,9 +97,9 @@ tar cf - -C /path/to/ruleset . | xz -9 > ruleset.tar.xz
 ./hashcat -m 0 -a 4 example0.hash ruleset.tar.xz
 ```
 
-hashcat strips a leading `./` or one common top-level directory from every member, so either archive layout works.
+Hashcat strips a leading `./` or one common top-level directory from every member, so either archive layout works.
 
-Single files may be compressed instead, with `.xz` appended: hashcat looks for `Alpha/8.txt` and then for `Alpha/8.txt.xz`. Compress the whole ruleset, part of it, or none of it, and the run is the same run either way.
+Individual files may be compressed instead, with `.xz` appended: hashcat looks for `Alpha/8.txt` and then for `Alpha/8.txt.xz`. You can compress all, some, or none of the files without changing the attack.
 
 ```
 find /path/to/ruleset -type f -exec xz -9 {} +
@@ -129,7 +129,7 @@ An installed ruleset, whether bundled or user-provided, can be selected by name 
 ./hashcat -m 0 -a 4 example0.hash example
 ```
 
-hashcat searches two locations for a named ruleset, checking the user location first:
+Hashcat searches two locations for a named ruleset, checking the user location first:
 
 ```
 <profile>/pcfg/<name>        $XDG_DATA_HOME/hashcat/pcfg, or ~/.local/share/hashcat/pcfg
@@ -140,16 +140,16 @@ In each location, a directory takes precedence over a `<name>.tar.xz` archive wi
 
 ### 3.1. The rulesets hashcat ships
 
-hashcat ships two trained rulesets and 10 keyboard-walk rulesets. Attack mode 4 uses `default-passwords` when none is specified.
+Hashcat ships two trained rulesets and 10 keyboard-walk rulesets. Attack mode 4 uses `default-passwords` when none is specified.
 
 | ruleset | what it is |
 |---|---|
 | `default-passwords` | trained on passwords, which is what a password guesser wants first |
 | `hints` | the same grammar with the words taken out, for when you supply them yourself. Section 4 |
 
-A ruleset trained on ordinary language covers words a password list does not have, and merging one with `default-passwords` reaches candidates neither reaches alone. hashcat does not ship such a ruleset, because the training text carries a licence of its own. Train one with `pcfg_cracker`, whose ruleset format the feed reads directly, using text you are permitted to obtain and process.
+A ruleset trained on ordinary language covers words a password list does not have, and merging one with `default-passwords` reaches candidates neither reaches alone. Hashcat does not ship such a ruleset, because the training text carries a licence of its own. Train one with `pcfg_cracker`, whose ruleset format the feed reads directly, using text you are permitted to obtain and process.
 
-A keyboard walk is a password typed as a path across the keys rather than spelled out, `1qaz` or `1q2w3e4r`, and the string a path produces depends on the layout under the fingers. The path that gives `1qaz` on a US keyboard gives `1qay` on a German one and a Cyrillic string on a Russian one. `default-passwords` was trained on English leaks, so the walks it carries are the ones a US keyboard produces, and against somebody who types on another layout those are the wrong strings.
+A keyboard walk follows a path across the keys rather than spelling out a word, as in `1qaz` or `1q2w3e4r`. The string produced by a path depends on the keyboard layout. The path that gives `1qaz` on a US keyboard gives `1qay` on a German one and a Cyrillic string on a Russian one. `default-passwords` was trained on English leaks, so the walks it carries are the ones a US keyboard produces, and against somebody who types on another layout those are the wrong strings.
 
 These 10 rulesets carry the same walks on other layouts. Each one holds a `Keyboard` category and a grammar whose every structure is a single K token and nothing else, so it adds the walks of one layout to whatever it is merged with and replaces nothing:
 
@@ -170,9 +170,9 @@ These 10 rulesets carry the same walks on other layouts. Each one holds a `Keybo
 | `keyboard-walks-thai` | Thai, from the `th` keymap |
 | `keyboard-walks-vietnamese` | Vietnamese, from the `vn` keymap |
 
-Each one is built from the keymaps of kwprocessor. The grid path of every keyboard walk in `default-passwords` is read on the target layout and keeps the probability the training measured, a path the layout cannot produce is left out, and a generated tail of further walks is ranked below the trained ones. `keyboard-walks-english` is the US layout that `default-passwords` already covers, and it is there for a run that merges these with a ruleset of your own rather than with the one hashcat ships.
+Each one is built from the keymaps of kwprocessor. The grid path of every keyboard walk in `default-passwords` is read on the target layout and retains its measured probability. A path the layout cannot produce is left out, and a generated tail of further walks is ranked below the trained ones. `keyboard-walks-english` is the US layout that `default-passwords` already covers, and it is there for a run that merges these with a ruleset of your own rather than with the one hashcat ships.
 
-Name your own beside the shipped one and both run:
+Name your own alongside the shipped ruleset to run both:
 
 ```
 ./hashcat -m 0 -a 4 example0.hash default-passwords my-russian
@@ -210,7 +210,7 @@ Candidate.Engine.: Device Generator
 Candidates.#01...: MOnTpeL55 -> NACHTEn55
 ```
 
-The run recovers three quarters of the list in 20 seconds after testing approximately one candidate in every 68,000. Prioritizing that small fraction is the purpose of a PCFG.
+The run recovers three quarters of the list in 20 seconds after testing approximately one of every 68,000 candidates. Prioritizing that small fraction is the purpose of a PCFG.
 
 The passwords it finds look like what the grammar describes:
 
@@ -265,7 +265,7 @@ Section 7.3 explains how hashcat selects between the two engines, and section 7.
 
 ## 4. Attacking one person with what you know about them
 
-A trained ruleset answers two questions: what is the structure, and which word fills it? Sometimes you already know the word. You are cracking one person's password and you know their partner's name, the year they were born, the car they drive and the team they support. What you do not know is what they did to it.
+A trained ruleset answers two questions: what is the structure, and which word fills it? Sometimes you already know the word. You are cracking one person's password and know their partner's name, the year they were born, the car they drive and the team they support. What you do not know is how they used those facts in the password.
 
 The bundled `hints` ruleset provides the structures without supplying the words. Provide the known words and the grammar applies common surrounding patterns:
 
@@ -282,15 +282,15 @@ tombears tomchicago sarah1992 1992sarah bmwtom bearstom chicagotom Bmw Bears Chi
 TOM tom13 tom10 tom01 tom22 tom23 tom21 tom99 sarah12 sarah11 199212 ...
 ```
 
-The attack tries each word alone, every pair in both orders, and common combinations with digits, years, symbols and capitalization. The grammar is unbounded. The order is the trained one: `tom123` comes before `tomchicago` because a word followed by three digits is a more common shape than two words joined, and no hand written rule put it there.
+The attack tries each word alone, every pair in both orders, and common combinations with digits, years, symbols and capitalization. The grammar is unbounded. The order is the trained one: `tom123` comes before `tomchicago` because a word followed by three digits is a more common shape than two words joined, and no handwritten rule put it there.
 
-Candidate `tomtom` is intentionally absent. Each word is a fact about one person, and a password built on a fact holds it once, so a candidate spells each of your words at most once and a shape with two word slots joins two different words. The grammar on its own has no such opinion: it learned that a password is often two letter runs with something between them, and once every letter run is one token those shapes read `football2football5football` as readily as `tom1sarah`. Over the first 2 million candidates of the six words above, 53 per cent of them were a word against itself.
+Candidate `tomtom` is intentionally absent. Each word is a fact about one person, and a password built on a fact holds it once, so a candidate spells each of your words at most once and a shape with two word slots joins two different words. The grammar on its own has no such opinion: it learned that a password is often two letter runs with something between them, and once every letter run is one token those shapes read `football2football5football` as readily as `tom1sarah`. Among the first 2 million candidates generated from the six words above, 53 per cent repeated the same word.
 
 The rule is on the word rather than on the bytes, so `tomTom` goes with `tomtom`. The years and digits the grammar appends are its own and are not counted against you, so `1992` as a hint still meets `1992` as a year, which is why `19921992` survives.
 
 There are two ways to allow repeated hints. Naming a word twice, as in `hintwords=tom,tom,sarah`, creates two list entries that can fill a two-slot structure, at the cost of duplicating `tom` wherever one slot is sufficient. Setting `hintrepeat=1` disables the restriction for every hint.
 
-This is the attack to reach for when a targeted rule attack has failed and you have facts rather than a wordlist. It is not a wordlist attack with extra steps. A wordlist has no opinion about which line to try first, and no way to join two of its lines together. This has both, derived from the training data rather than a manually written rule.
+This is the attack to reach for when a targeted rule attack has failed and you have facts rather than a wordlist. It is not a wordlist attack with extra steps. A wordlist has no opinion about which line to try first, and no way to join two of its lines together. This has both, derived from the training data rather than a manually written rule. A PRINCE attack also joins words, but follows wordlist order rather than an order learned from training data. See `hashcat-prince.md` for details.
 
 For more words than fit on a command line, put them in a file:
 
@@ -300,12 +300,12 @@ For more words than fit on a command line, put them in a file:
 
 Place one word on each line. A line can include a tab followed by a probability, matching the format of ruleset terminal files and allowing a previously trained list to be used directly.
 
-A word with no probability of its own is worth what its position implies, and `hintrank` decides what that is:
+A word with no probability of its own is assigned one based on its position, as specified by `hintrank`:
 
 | `hintrank` | what it assumes | when to use it |
 |---|---|---|
-| `zipf` | the n'th word costs log2 (n) bits | the default, and right for a list in rough order of confidence |
-| `linear` | each word is half as likely as the one before it | a few words you ranked carefully. Word n costs n bits, so only the first `costmax` words of a file are kept at all, 64 of them by default, and the ones in front of that reach less of the grammar the later they are |
+| `zipf` | the nth word costs log2 (n) bits | the default, and right for a list in rough order of confidence |
+| `linear` | each word is half as likely as the one before it | a few words you ranked carefully. Word n costs n bits, so only the first `costmax` words of a file are kept, 64 by default. The later a word appears within that range, the less of the grammar it reaches. |
 | `flat` | all equally likely | a list in no particular order. Every word is tried on its own before any of them is decorated |
 
 The `hints` ruleset is derived from `default-passwords` rather than trained separately. Script `tools/pcfg_hints.py` replaces every alphabetic run with one length-independent hint token, adds the probabilities of structures that collapse together and reduces capitalization to three masks that work at any length.
@@ -322,7 +322,7 @@ Attack mode 9 also uses this ruleset, taking words from the hash file rather tha
 
 A hint attack also generates candidates more slowly than an ordinary ruleset, for the reason explained in section 7.3. A hint word lives in hashcat's memory rather than in the ruleset, so the graphics card cannot read it and the slot has to stay on the host. What the card is left to expand is whatever comes after the hint, which on many of these shapes is no slot at all, so a run makes about two candidates per base word where the trained ruleset makes several thousand. It matters less than it sounds, because this attack is aimed at one person and the whole point is that it does not need to make quadrillions of guesses. `-r` still amplifies on the card if you want the speed back.
 
-The status display reports a large `Rejected` value for this ruleset because the no-repeat rule discards many positions. A position whose words repeat is walked and stepped over rather than left out of the count, so it shows up there exactly as an over-length word from a wordlist does. The six words above reject about half the positions at the front of the run and about four in five a billion candidates in, and what the card is given is the rest. A shape requiring more words than were supplied produces no candidates. hashcat drops those shapes while loading the grammar and reports their count in the following line. That is most of the grammar for a run naming one word: every shape with two word slots.
+The status display reports a large `Rejected` value for this ruleset because the no-repeat rule discards many positions. A position whose words repeat is walked and stepped over rather than left out of the count, so it shows up there exactly as an over-length word from a wordlist does. The six words above reject about half the positions at the front of the run and about four in five after a billion candidates, and the card receives the rest. A shape requiring more words than were supplied produces no candidates. Hashcat drops those shapes while loading the grammar and reports their count in the following line. That is most of the grammar for a run naming one word: every shape with two word slots.
 
 ### 4.1. What you know about the shape
 
@@ -352,7 +352,7 @@ Bentom
 Tomben
 ```
 
-What it cannot go with is `hintaccount`, where the words come from the hashes. Those are a different set for every hash and the filter is built once, so there is nothing one filtering could hold for all of them. The one other thing a mask does not do is hold the OMEN escape, so a masked run has no escape at all: see section 7.4.
+What it cannot go with is `hintaccount`, where the words come from the hashes. Those words form a different set for every hash, while the filter is built once, so a single filter cannot account for all of them. The one other thing a mask does not do is hold the OMEN escape, so a masked run has no escape at all: see section 7.4.
 
 ### 4.2. What you know is in it, but not where
 
@@ -374,7 +374,7 @@ Several pieces, separated by commas, must all be in a candidate, in any order an
 
 Each piece filters what the pieces before it left, at the places they left free, so the run is still the one without the setting, minus every candidate that cannot hold all of them apart. `contains=93,31` admits `9331` and `3193`, but not `931`, where the two would share the `3`. The grammar grows with every piece by about the number of places it can stand. In the bundled ruleset `contains=1987` turns 23,121 shapes into 23,583, `1987,tom` into 34,107 and `1987,tom,123` into 39,353. Pieces of one or two characters on a large ruleset can stand almost anywhere, and a run whose pieces would split the grammar into more than 2,097,152 shapes is refused rather than left to run out of memory. A comma inside a piece is written with a charset, as in `-1 , contains=a?1b`, and a piece named twice is refused.
 
-Three things follow from filtering every place on its own. A candidate is tried once for every way it holds the pieces apart, which is once where it holds each of them once. A candidate that holds a piece at two places is tried twice: `19871987` comes out twice under `contains=1987` and four times under `contains=19,87`, and a piece that repeats itself, such as `3333` against a run of threes, is tried once for every place it fits. Within one cost level the candidates of a shape come out place by place, so their order can differ from the run without the setting, while the order across cost levels is unchanged. And the OMEN escape is dropped as it is for a mask, because it has no terminals for the filter to hold.
+Three things follow from filtering every place on its own. A candidate is tried once for each nonoverlapping arrangement of the pieces. When each piece occurs at one separate position, it is tried once. A candidate that holds a piece in two places is tried twice: `19871987` comes out twice under `contains=1987` and four times under `contains=19,87`, and a piece that repeats itself, such as `3333` against a run of threes, is tried once for every place it fits. Within one cost level the candidates of a shape come out place by place, so their order can differ from the run without the setting, while the order across cost levels is unchanged. And the OMEN escape is dropped as it is for a mask, because it has no terminals for the filter to hold.
 
 A place deep inside a long run of characters of varying byte length, such as a keyboard walk trained on a non-ASCII keyboard, can be reached in more ways than the filter carries. Such places are left out, and the run says how many and what share of the grammar their shapes carry.
 
@@ -474,13 +474,13 @@ That is the mechanism behind the `hüseyin1` example above. It is also why a val
 
 ## 7. How this differs from the original PCFG
 
-hashcat's PCFG is based on the same model as lakiw's `pcfg_cracker`, but it is not a port of it. Five things differ, and the first two are two sides of one decision.
+Hashcat's PCFG is based on the same model as lakiw's `pcfg_cracker`, but it is not a port of it. Five things differ, and the first two are two sides of one decision.
 
 ### 7.1. The keyspace supports counting and random access
 
 A list ordered by real-valued probabilities has no direct calculation for locating its ten-billionth entry. The only way to reach it is to produce the first 9,999,999,999. That is why a PCFG guesser is normally something you pipe into a cracker and let run, with no way to split it, stop it, or resume it.
 
-hashcat first quantizes each probability into a whole number of cost steps. Candidates then fall into groups of equal cost, the size of each group can be worked out in advance, and "the ten billionth candidate" has an answer you can compute in microseconds. That is what gives you:
+Hashcat first quantizes each probability into a whole number of cost steps. Candidates then fall into groups of equal cost, the size of each group can be worked out in advance, and "the ten billionth candidate" has an answer you can compute in microseconds. That is what gives you:
 
 ```
 $ ./hashcat -m 0 -a 4 --keyspace
@@ -509,7 +509,7 @@ Increase `scale` only when measurements show that the finer ordering improves th
 
 For a fast hash, hashcat sends the device a base word and a compact description of its variable terminals, which the device expands. The `x5434` in the startup lines is the multiplier: one base word from the host became 5434 candidates on the device.
 
-**A slow hash uses the host engine.** hashcat selects the engine according to the kernel structure: a mode whose attack kernel carries the whole hash runs the device engine, and a mode with a separate iteration kernel does not. Mode 0 is the first kind and mode 3200 is the second. The startup output distinguishes them: the first reports `pcfg: device engine il=...`, while the second omits the device-engine line.
+**A slow hash uses the host engine.** Hashcat selects the engine according to the kernel structure: a mode whose attack kernel carries the whole hash runs the device engine, and a mode with a separate iteration kernel does not. Mode 0 is the first kind and mode 3200 is the second. The startup output distinguishes them: the first reports `pcfg: device engine il=...`, while the second omits the device-engine line.
 
 **Three fast hash modes also use the host engine.** The device engine requires a mode-specific `OpenCL/mNNNNN_a4-pure.cl` kernel, or `_a4-optimized.cl` when the mode provides only an optimized kernel. All but three included fast modes have one. The exceptions are modes whose rules kernel does something the shared engine cannot express. Mode 2000 is `STDOUT`, and all of its entry points are empty. Mode 5100 compares three times per candidate at three offsets into a half MD5, while the engine returns one set of four words. Mode 20510 has `NOT AVAILABLE` where its multi-hash entry point would be. Those modes run the host engine and report that selection at startup, as slow hashes do. The command line remains unchanged.
 
@@ -519,7 +519,7 @@ Two things follow from it that are easy to trip over.
 
 **The engines produce different attacks from the same ruleset.** They enumerate different candidate sets and report different keyspaces. Options `--skip`, `--restore` and distributed ranges are not interchangeable, and the brain keeps their coverage separate.
 
-**The host engine uses several CPU cores.** Setting `threads` controls the count and chooses a measured default automatically. That matters only for the quickest modes on the slow side of the line, `-m 12700` and `-m 10500` among them, which run at hundreds of millions of hashes a second: on those the candidates cannot be produced fast enough by one core, and no amount of them quite keeps up either. On anything genuinely slow it makes no difference, because a PCFG attack already feeds bcrypt as fast as a mask does.
+**The host engine uses several CPU cores.** Setting `threads` controls the count and chooses a measured default automatically. That matters only for the quickest modes on the slow side of the line, `-m 12700` and `-m 10500` among them, which run at hundreds of millions of hashes a second: on those the candidates cannot be produced fast enough by one core, and even more cores cannot quite keep up. On anything genuinely slow it makes no difference, because a PCFG attack already feeds bcrypt as fast as a mask does.
 
 This is also why `-O` is refused where the engine has no kernel to run under it:
 
@@ -545,7 +545,7 @@ the cell, escape carried                                   17.6 GH/s
 the cell, and best66.rule over it, 66 rules                 6.6 GH/s
 ```
 
-The rate per candidate falls because the work per candidate rises, and what the run receives in exchange is 66 candidates where it had one. Rules used to move the run to the host engine, where the same ruleset on the same card ran at 2.3 GH/s.
+The rate per candidate falls because the work per candidate rises, but each original candidate now produces 66 candidates. Rules used to move the run to the host engine, where the same ruleset on the same card ran at 2.3 GH/s.
 
 **A large ruleset runs faster with `-O`.** The device engine applies the rules with the pure rule engine, on the candidate as a byte array. The optimized straight kernel applies them in registers. With 66 rules the host engine cannot build base words fast enough to keep the card busy, which is the 2.3 GH/s above. With thousands of rules it can, and then the optimized kernel is the faster of the two. On a mode whose only device kernel is `_a4-pure.cl`, `-O` with `-r` or `-g` therefore runs the host engine, which applies the rules exactly as `-a 0 -O -r` does for a word list.
 
@@ -577,7 +577,7 @@ Options `-S` and `--slow-candidates` also select the host engine for the same re
 
 `pcfg_cracker` trains two models: the PCFG and a Markov model named OMEN. Its generator interleaves candidates from both. A trained grammar contains a structure called `M`, which means "anything the grammar did not cover" and is what OMEN fills in. On a ruleset trained at the default coverage that line carries about 40% of the probability mass.
 
-**hashcat includes the OMEN escape on either engine**, from the ruleset's `Omen` directory, and reports it:
+**Hashcat includes the OMEN escape on either engine**, from the ruleset's `Omen` directory, and reports it:
 
 ```
 pcfg: OMEN escape carried, 15 levels over 1 model, 40962142820 guesses, 18 MiB of tables
@@ -591,7 +591,7 @@ The device engine described in section 7.3 receives a Cartesian product: a few i
 
 **On a fast hash the card walks it.** The kernel walks the trellis itself, out of tables packed into the same pool it reads the terminals from, and the host walks that same order from the same source file, so a crack is reported as the guess that produced it rather than as the base word the card started from.
 
-**Room has to be made for those tables.** The pool already holds every terminal of the grammar. hashcat cuts the terminals at the highest cost whose pool the weakest card can hold, and where that is still not enough it lowers the escape's own budget ceiling one level at a time, which gives up the dearest OMEN levels rather than all of them. Each step is reported at startup, and all of them are reversed if the run ends up on the host engine anyway, because that engine reads the lists themselves and never touches the pool.
+**Room has to be made for those tables.** The pool already holds every terminal of the grammar. Hashcat cuts the terminals at the highest cost whose pool the weakest card can hold, and where that is still not enough it lowers the escape's own budget ceiling one level at a time, which gives up the dearest OMEN levels rather than all of them. Each step is reported at startup, and all of them are reversed if the run ends up on the host engine anyway, because that engine reads the lists themselves and never touches the pool.
 
 Carrying the escape on the card costs rate. In the measurement in section 7.3 it came to 29 percent of the candidates a second, and what it buys is guesses the run did not make at all before. Setting `omen=0` disables it and returns that rate:
 
@@ -615,17 +615,17 @@ The other reason to want `omen=0` is to compare like with like: with it off the 
 
 ### 7.5. Capitalization of non-ASCII rulesets is nearly identical, but not quite
 
-A capitalization mask holds one letter per **character**, and a character in UTF-8 can be one to four bytes. hashcat applies the mask per character, the same as `pcfg_cracker`, and uppercases the character rather than the byte. Russian, Greek, accented Latin and the rest all get their capitals.
+A capitalization mask holds one letter per **character**, and a character in UTF-8 can be one to four bytes. Hashcat applies the mask per character, the same as `pcfg_cracker`, and uppercases the character rather than the byte. Russian, Greek, accented Latin and the rest all get their capitals.
 
 There is one exception, and it comes from a hard constraint. Every candidate a structure produces has to be the same length, because that is what the device engine's fixed candidate array, its padding and its cut all rest on. A handful of characters have an uppercase form that is a **different number of bytes** than the lowercase one, and those cannot be uppercased without changing the candidate's length. The commonest by far is the Turkish dotless `i` (`\u0131`), whose uppercase is the ASCII `I`. Those characters are left as they are, so `U` has no effect on those characters.
 
-On a large name ruleset that is about 0.66% of the characters. The other 99.34% either uppercase with the length preserved or have no uppercase form at all.
+In a large name ruleset, that affects about 0.66% of the characters. The other 99.34% either uppercase with the length preserved or have no uppercase form at all.
 
 Scripts with no case at all, such as Arabic and Hebrew, are unaffected: there is no case conversion to apply, and `pcfg_cracker` produces exactly the same single candidate per mask that hashcat does. If your ruleset is mostly such a script, its `Capitalization` lists provide no useful transformations and every mask beyond the all-lowercase one is a duplicate. That is a property of the trained ruleset rather than of hashcat.
 
 ### 7.6. Several rulesets can be merged
 
-Section 6 covers multiple rulesets, and section 6.1 explains the merge. Tool `pcfg_cracker` takes one ruleset.
+Section 6 covers multiple rulesets, and section 6.1 explains the merge. The `pcfg_cracker` tool takes one ruleset.
 
 ## 8. Seeing which terminals fired
 
@@ -640,7 +640,7 @@ a1234567:a/L,1234567:a1234567
 
 The three fields are the base word, the terminals selected by the device and the resulting candidate. A capitalization mask writes over the token in front of it rather than adding one of its own, so it is joined to that token with a slash.
 
-Only the slots the card expanded are named. The ones in front of them are already assembled into the base word, which is printed beside them.
+Only the slots expanded by the card are named. Earlier slots have already been assembled into the base word, which is printed alongside them.
 
 ## 9. Common points of confusion
 
@@ -655,4 +655,4 @@ Only the slots the card expanded are named. The ones in front of them are alread
 * **The keyspace is not the grammar's keyspace.** It is however much of it `costmax` reaches. The real keyspace of a trained grammar is astronomically larger and there is no point enumerating all of it.
 * **Progress is counted in candidates and the restore point in base words.** In the status output above, `Progress` is 76 billion of 1.3 quadrillion candidates while `Restore.Point` is 14 million base words. Both are correct and they are counting different things.
 * **Startup takes a few seconds** on a large ruleset, and longer when you merge several, because every value file is read and indexed. It happens once.
-* **Changing `scale`, `costmax`, `weights` or the ruleset invalidates a restore point.** All of them change which candidate sits at which position. hashcat detects the change and will not silently resume into the wrong place.
+* **Changing `scale`, `costmax`, `weights` or the ruleset invalidates a restore point.** All of them change which candidate sits at which position. Hashcat detects the change and will not silently resume into the wrong place.

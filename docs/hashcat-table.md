@@ -99,7 +99,7 @@ $ hashcat -a 5 --stdout typed.txt tables/layouts/ru-reverse.table identity=0
 пароль
 ```
 
-This is what `--keyboard-layout-mapping` was added for. That option is enabled for 30 TrueCrypt and VeraCrypt modes and refused for other modes, including the remaining TrueCrypt and VeraCrypt variants. The same files as a table work for every hash mode and every attack the feed serves.
+This is what `--keyboard-layout-mapping` was added for. That option is enabled for 30 TrueCrypt and VeraCrypt modes and refused for other modes, including the remaining TrueCrypt and VeraCrypt variants. Used as tables, the same files work for every hash-mode and every attack the feed serves.
 
 Leaving the unchanged choice on is a different attack rather than a broken one. For example, `пароль` has six covered letters, so the default gives 2^6 candidates with `gfhjkm` among them, which is what you want for a password where the layout was switched partway through. It is not what you want when the whole word was typed on the wrong layout.
 
@@ -149,7 +149,7 @@ All 20,767 transformed candidates appear in both runs. The other 398,960 are unc
 table: template on, 398961 of 400000 words matched no rule and were dropped
 ```
 
-hashcat reports unmatched template words separately from words whose candidates all violate the hash mode length limits because the two conditions require different corrective action.
+Hashcat reports unmatched template words separately from words whose candidates all violate the hash-mode length limits because the two conditions require different corrective action.
 
 What makes this worth doing is that the patterns are real. A manually written list of `ilove<thing>`, `<thing>2010` and `<thing>!` is unlikely to reproduce the correct distribution. A cracked wordlist already has it, measured from people, and the table lifts those shapes off one subject and puts them on another.
 
@@ -169,7 +169,7 @@ ss	$$
 h	$HEX[]
 ```
 
-List a source on several lines to give it multiple replacements. Each line adds another choice, so `a` in this example becomes either `4` or `@`. hashcat splits each line at its tab and preserves the replacement exactly, including any trailing spaces.
+List a source on several lines to give it multiple replacements. Each line adds another choice, so `a` in this example becomes either `4` or `@`. Hashcat splits each line at its tab and preserves the replacement exactly, including any trailing spaces.
 
 * Source tokens and replacements can both hold several bytes and both are UTF-8. `th` to `7h` matches two characters, and `f` to `ph` produces two.
 * An empty replacement deletes the source token. Write it as `$HEX[]` so it survives editors that strip trailing whitespace.
@@ -187,7 +187,7 @@ Leaving a token unchanged is always one of its choices and does not need an expl
 
 The unchanged choice is first in each bucket, so the first candidate for every word is the original word. A default table attack therefore includes an ordinary wordlist pass.
 
-A conversion table requires the opposite behavior. It should transform the complete word rather than enumerate every mixture of converted and unconverted tokens, so it disables the unchanged choice with `identity=0`. The layout tables declare this setting in their headers. Without it, a layout table over a word of n covered letters produces 2^n candidates instead of the one conversion that was wanted.
+A conversion table requires the opposite behavior. It should transform the complete word rather than enumerate every mixture of converted and unconverted tokens, so it disables the unchanged choice with `identity=0`. The layout tables declare this setting in their headers. Without it, a layout table over a word of n covered letters produces 2^n candidates instead of the intended conversion.
 
 ## 3. Several tables at once
 
@@ -217,7 +217,7 @@ Combining tables changes both the candidate set and its size.
 | `tables/layouts/<lang>-reverse.table` | US to that keyboard layout, for `identity=0` |
 | `tables/sports.table` | one sport for another, for `identity=0 template=1` |
 
-The same layout tables are what `--keyboard-layout-mapping` reads. See `keyboard-layout-mapping.md`.
+`--keyboard-layout-mapping` reads the same layout tables. See `keyboard-layout-mapping.md`.
 
 ## 5. Settings
 
@@ -226,7 +226,7 @@ Settings are `key=value` arguments and go after the tables.
 | setting | default | what it does |
 |---|---|---|
 | `maxperm` | 1048576 | how much of one word's cross product the host enumerates, 0 for no limit |
-| `template` | 0 | `1` never hands back a word of the wordlist unchanged, which reads it as a set of patterns |
+| `template` | 0 | `1` treats the wordlist as a set of patterns and never returns a word unchanged |
 | `identity` | 1 | whether leaving a token alone is one of its choices, `identity=0` for a table that converts |
 | `single` | 0 | `1` makes a candidate carry one substitution instead of the cross product of every position |
 | `cap` | 0 | how many replacements one source may carry, 0 for no limit |
@@ -237,7 +237,7 @@ The candidate count for a word is the product of its radices, and a radix is the
 
 Of rockyou's 14,344,391 lines, 14,222,506 are no longer than 16 bytes and 121,885 are longer, representing 0.85 percent of the file. With `leetspeak-common.table` and `toggle.table` and no limit, the shorter words alone produce 2,216,157,954,021 candidates. Adding the longer words takes the run past 2^64. The widest individual word requires more than 2^64 candidates by itself. A word's own count stops at 2^64-1, in candidates on the host engine and in base words on the device engine. A word worth more is cut there, and the startup line says how many were. A run that large uses the brain only with `--brain-client-features 1`, because the brain reserves attack ranges as 64-bit positions.
 
-hashcat reports this condition at startup. Without a limit, the attack can spend effectively all of its time on the first few long words.
+Hashcat reports this condition at startup. Without a limit, the attack can spend effectively all of its time on the first few long words.
 
 The choice of omitted candidates matters as much as the limit itself. Taking only the first candidates favors substitutions near the end because the odometer advances its last position fastest. A truncated sequence could therefore prevent `administratorpassword1234` from ever beginning with `4`, even when other parts of the budget remain unused.
 
@@ -245,7 +245,7 @@ The budget is therefore allocated by **how many** substitutions a candidate cont
 
 Eight is the width of the table used to count changes. A word requiring a ninth host-side change has already exceeded the default budget by a wide margin. Every position remains reachable at each weight, while candidates combining many simultaneous changes are omitted first. A word whose complete cross product fits within the budget still receives every candidate.
 
-The budget limits only the portion enumerated by the host. The device expands a cell containing up to eight token positions, and that cell is never truncated because doing so would discard the amplification the attack is designed to provide. hashcat divides the budget by the cell size and spends the remainder on the host portion. Every word therefore receives at least one complete cell, regardless of how low `maxperm` is set.
+The budget limits only the portion enumerated by the host. The device expands a cell containing up to eight token positions, and that cell is never truncated because doing so would discard the amplification the attack is designed to provide. Hashcat divides the budget by the cell size and spends the remainder on the host portion. Every word therefore receives at least one complete cell, regardless of how low `maxperm` is set.
 
 With the shipped tables, one cell can represent several hundred thousand candidates. Settings `maxperm=1` and `maxperm=100000` can therefore request nearly the same work. The setting primarily affects long words whose host-side cross product grows without bound.
 
@@ -289,7 +289,7 @@ A table file does not bound the number of replacements associated with one sourc
 
 That is what makes such a table expensive, rather than the number of sources in it, and it is the part `single=1` does not reach. One substitution removes the combinations between positions and leaves the replacement lists exactly as they were.
 
-Setting `cap=N` keeps the first N replacements of each source and drops the rest, in both attacks. The first N are the ones the table files give first, because a table line carries no count to rank them by. If your table came out of a harvest, write it in the order you want kept.
+Setting `cap=N` keeps the first N replacements of each source and drops the rest, in both attacks. It keeps them in file order because a table line carries no count to rank them by. If your table came out of a harvest, write it in the order you want kept.
 
 ```
 table: cap 8, 79149 of 234785 sources reached it and 7335944 lines were left out
@@ -309,9 +309,9 @@ Setting `cap=32` removes 98.6 percent of the candidates while retaining two thir
 
 The cap affects neither cost substantially. It shortens the replacement list at each matching position without reducing the number of positions, so the base-word count falls only from 3,765,707 to 3,664,044.
 
-For a slow hash, candidate count dominates the cost and reverses the tradeoff. The same `cap=32` setting performs 71 times less work while retaining two thirds of the cracks. Choose a cap according to the cost of each candidate rather than the size of the table.
+For a slow hash, candidate count dominates the cost and reverses the tradeoff. The same `cap=32` setting reduces the work by a factor of 71 while retaining two thirds of the cracks. Choose a cap according to the cost of each candidate rather than the size of the table.
 
-The cap changes the table, so it changes the attack's identity and its keyspace index the same way editing the table file would.
+The cap changes the table, so it changes the attack's identity and its keyspace index in the same way that editing the table file would.
 
 ## 6. The lines it prints
 
@@ -327,11 +327,11 @@ table: maxperm 1048576, 22158 words held to it, the widest wanting more than 2^6
 * The **entries of several lengths** notice means that at least one replacement differs in length from its source. Those candidates cannot retain the memory layout of the base word and are slightly slower to process.
 * The **one pass over the wordlist** notice describes the scan used to determine the attack length and seek positions. A scan longer than one second reports its duration on a separate line.
 
-  hashcat stores the result under `cache/feeds/table`. A later run with the same wordlist, tables and settings uses the cached data without rescanning the wordlist. Changing any of those inputs creates a new measurement instead of reusing an incompatible result. Option `--cache-path` can place the cache in a directory shared by several systems.
+  Hashcat stores the result under `cache/feeds/table`. A later run with the same wordlist, tables and settings uses the cached data without rescanning the wordlist. Changing any of those inputs creates a new measurement instead of reusing an incompatible result. Option `--cache-path` can place the cache in a directory shared by several systems.
 
   The table cache can operate from a read-only directory because a failed cache write leaves the measurement available in memory. Compiled kernels share the same cache path and require writes, so a shared cache should normally be writable.
 
-Two additional lines appear when relevant. Message `table: identity off` confirms that the unchanged choice is disabled. Message `table: template on` counts words dropped because they matched no table entry. hashcat reports those separately from words excluded by hash-mode length limits.
+Two additional lines appear when relevant. The message `table: identity off` confirms that the unchanged choice is disabled. The message `table: template on` counts words dropped because they matched no table entry. Hashcat reports those separately from words excluded by hash-mode length limits.
 
 ## 7. Seeing which lines fired
 
@@ -358,6 +358,6 @@ Combining rules with a table makes this feed-specific debug information unavaila
 
 ## 8. Notes
 
-Rules given with `-r` work with the table attack. Stacking rules gives up the feed's own kernel for the attack mode 0 one, which costs the speed the table attack gets from expanding inside the hash kernel.
+Rules given with `-r` work with the table attack. Stacking rules gives up the feed's own kernel for the attack-mode 0 kernel, which costs the speed the table attack gets from expanding inside the hash kernel.
 
 The tokenizer matches bytes rather than characters, so a source containing only a UTF-8 continuation byte could match inside a character and produce invalid UTF-8. Avoid such entries. Byte matching preserves tables written for single-byte encodings.

@@ -2,8 +2,8 @@
 
 Hash-mode 4000 cracks hashes defined by a recipe that combines hash functions, the password and the
 salt. Examples include `md5(md5(salt) . pass)` and `sha512(salt . sha512(pass))`. Provide the recipe
-with `--hash-recipe`. hashcat compiles it into the kernel when the run starts. Most recipes run close
-to the speed of the matching built-in pure kernel on both GPUs and CPUs.
+with `--hash-recipe`. Hashcat compiles it into the kernel when the run starts. Most recipes run
+close to the speed of the matching built-in pure kernel on both GPUs and CPUs.
 
 ```
 hashcat -m 4000 --hash-recipe 'md5(md5(salt) . pass)' hashes.txt wordlist.txt
@@ -14,7 +14,7 @@ language. Mode 4000 supports the subset listed below and follows hx's evaluation
 
 In a Unix shell, quote the recipe with single quotes and write strings inside it with double quotes.
 
-On Windows it is the other way round. Quote the recipe with double quotes and write strings inside
+On Windows, it is the other way round. Quote the recipe with double quotes and write strings inside
 it with single quotes, which works in cmd and in PowerShell:
 
 ```
@@ -24,9 +24,9 @@ hashcat -m 4000 --hash-recipe "md5('abc' . pass)" hashes.txt wordlist.txt
 Windows PowerShell 5.1 removes double quotes inside an argument before hashcat receives it, so the
 Unix form `'md5("abc" . pass)'` arrives without its string quotes and is rejected.
 
-Both shells still act on a few characters inside double quotes. PowerShell expands `$name` and
-backtick escapes, and cmd expands `%NAME%`. A recipe holding a `$` needs it written as `` `$ `` in
-PowerShell, as in `` "md5('`$1' . pass)" ``.
+Both Windows shells still act on a few characters inside double quotes. PowerShell expands `$name`
+and backtick escapes, and cmd expands `%NAME%`. A recipe holding a `$` needs it written as
+`` `$ `` in PowerShell, as in `` "md5('`$1' . pass)" ``.
 
 ## Hash line
 
@@ -59,8 +59,8 @@ contain a `*`, while the salt can. This line is for `md5(pass . user)` with an e
 With `--username`, `user` comes from the hash list instead. Hashcat splits it off each input line,
 so the hash line has no user field. Together with lines that contain only the digest, this lets
 hashcat read the hash list formats that `--username` supports, such as `user:hash` and passwd
-files. With
-`md5(pass . user)` and `--username`, this line represents the same hash as the one above:
+files. With `md5(pass . user)` and `--username`, this line represents the same hash as the one
+above:
 
 ```
 admin:0a245ea64f49f9aa79fa9c79bbd95c8d
@@ -74,7 +74,8 @@ takes up to 512 characters for a long `pbkdf2` key. A shorter result, such as th
 `mysql3(pass)` or the last 16 hex characters that `cut(md5(md5(pass) . salt), -16)` keeps, is
 compared in full. A result needs at least 8 bytes, because a shorter one would match too many
 candidates by chance. The 4 bytes of `xxh32` are therefore the result only of hash-mode 39600, which
-reads its own hash lines, see [Hash-modes with a stored recipe](#hash-modes-with-a-stored-recipe). Cracking accepts either hex case, and base64 with or without `=` padding.
+reads its own hash lines. See [Hash-modes with a stored recipe](#hash-modes-with-a-stored-recipe).
+Cracking accepts either hex case, and base64 with or without `=` padding.
 The outfile and output from `--show` preserve the original hash line. Because hex compares in
 either case, `cap`, `upper` and `lower` around a hex result, as in `cap(md5(pass))`, do not change
 which lines crack.
@@ -120,10 +121,10 @@ with the `*` before the salt. See [Comparisons](#comparisons) for the format.
 | `keccak224(x)` `keccak256(x)` `keccak384(x)` `keccak512(x)` | Keccak with its original padding, as Ethereum uses it, as lowercase hex |
 | `streebog_32(x)` `streebog_64(x)` | Streebog-256 and Streebog-512 (GOST R 34.11-2012), as lowercase hex in the byte order hashcat's modes 11700 and 11800 print. `streebog256(x)`, `streebog512(x)`, `gost2012_32(x)` and `gost2012_64(x)` are the same calls |
 | `hav128(x)` `hav160_4(x)` `hav256_5(x)` | HAVAL, as lowercase hex. `havN_P` names the digest size N (128, 160, 192, 224 or 256 bits) and the pass count P (3, 4 or 5). `hav128`, `hav160`, `hav192`, `hav224` and `hav256` use 3 passes, the same as `hav128_3` to `hav256_3` |
-| `tiger(x)` `tiger128(x)` `tiger160(x)` `tiger2(x)` `tiger192_4(x)` `tth(x)` | Tiger with 3 passes, as lowercase hex in the byte order printed by PHP and the reference implementation. `tiger128` and `tiger160` keep its first 16 and 20 bytes, `tiger192` is `tiger`, and `tiger2` is Tiger2, which pads with 0x80 instead of 0x01. `tiger192_4` is Tiger with 4 passes, what PHP calls tiger192,4. `tth(x)` is the Tiger tree hash of one leaf, Tiger over a 0x00 byte and `x`. It matches TTH for inputs of up to 1024 bytes. A longer input gives an inverted digest, so it cannot crack the TTH of that input. It has no `hmac_` form |
+| `tiger(x)` `tiger128(x)` `tiger160(x)` `tiger2(x)` `tiger192_4(x)` `tth(x)` | Tiger with 3 passes, as lowercase hex in the byte order printed by PHP and the reference implementation. `tiger128` and `tiger160` keep its first 16 and 20 bytes, `tiger192` is `tiger`, and `tiger2` is Tiger2, which pads with 0x80 instead of 0x01. `tiger192_4` is Tiger with 4 passes, which PHP calls tiger192,4. `tth(x)` is the Tiger tree hash of one leaf, Tiger over a 0x00 byte and `x`. It matches TTH for inputs of up to 1024 bytes. A longer input gives an inverted digest, so it cannot crack the TTH of that input. It has no `hmac_` form |
 | `mysql3(x)` | The password hash of MySQL before 4.1, 8 bytes as lowercase hex. It skips spaces and tabs as MySQL does. It can be the result, as in mode 200, or appear inside another call, as in `md5(mysql3(pass))`. It has no `hmac_` form |
-| `xxh64(x)` `xxh32(x)` | xxHash64 and xxHash32, 8 and 4 bytes as lowercase hex in their canonical big endian form. `xxh64(x, seed)` and `xxh32(x, seed)` start from a seed, as hx's `murmur3` does, and without one the seed is 0. The seed is read as a big endian number from the first 8 or 4 bytes of a single value such as `salt`, `fromhex(salt)` or a string. They have no `hmac_` form |
-| `lookup8(x)` | Bob Jenkins' lookup8 `hash()`, 8 bytes as lowercase hex in big endian form, the way its 64 bit value prints. `lookup8(x, level)` starts from a level, read like the seed of `xxh64`, and without one the level is 0. It has no `hmac_` form |
+| `xxh64(x)` `xxh32(x)` | xxHash64 and xxHash32, 8 and 4 bytes as lowercase hex in their canonical big-endian form. `xxh64(x, seed)` and `xxh32(x, seed)` start from a seed, as hx's `murmur3` does, and without one the seed is 0. The seed is read as a big-endian number from the first 8 or 4 bytes of a single value such as `salt`, `fromhex(salt)` or a string. They have no `hmac_` form |
+| `lookup8(x)` | Bob Jenkins' lookup8 `hash()`, 8 bytes as lowercase hex in big-endian form, the way its 64-bit value prints. `lookup8(x, level)` starts from a level, read like the seed of `xxh64`, and without one the level is 0. It has no `hmac_` form |
 | `lm(x)` | The LM hash, 16 bytes as lowercase hex. It keeps the first 14 bytes of `x`, converts ASCII letters to uppercase and pads with zero bytes. Each half of 7 bytes is a DES key that encrypts `KGS!@#$%`. It has no `hmac_` form |
 | `mdc2(x)` | MDC-2 with DES, 16 bytes as lowercase hex, as OpenSSL computes it. It has no `hmac_` form, because its 8-byte block is shorter than its digest |
 | `sne128(x)` `sne256(x)` | Snefru-128 and Snefru-256 with 8 rounds, as lowercase hex. `snefru128(x)` and `snefru256(x)` are the same calls. Their HMAC blocks are 48 and 32 bytes, the data each block takes |
@@ -263,7 +264,7 @@ start and end at a multiple of 4 bytes, apply to the whole key as they apply to 
 A format may store only part of its derived key. For such a format, a cut can also be the recipe's
 result. Write it as `hex` or `base64` of a cut of the `_bin` form, or cut the hex form using offsets
 and lengths counted in hex characters. The result must retain at least 8 bytes. Both examples below
-return the last 32 bytes of a 64 byte key:
+return the last 32 bytes of a 64-byte key:
 
 ```
 hex(cut(pbkdf2_sha256_bin(pass, salt, iter, 64), 32, 32))
@@ -278,7 +279,7 @@ is needed. Those are the bytes compared, so using a longer key does not make the
 Transforms other than such cuts read every block.
 
 The key can be up to 256 bytes long, as in macOS's `pbkdf2_sha512(pass, salt, iter, 128)`. The
-bytes the recipe reads have to lie within 64 bytes from the start of the first block they touch.
+bytes the recipe reads have to lie within 64 bytes of the start of the first block they touch.
 A call or transform that reads the whole key therefore needs a key of up to 64 bytes, while the
 whole key as the result and cuts within one such range work for any length. The hash line holds the
 whole key as hx writes it, 256 hex characters for this example.
@@ -308,8 +309,8 @@ includes a salt that is too short for the range selected by its `cut`.
 
 One part of the data can instead be `salt`, `fromhex(salt)` or `frombase64(salt)` at its own
 length, as in the first example. The output then has the length of the data, which depends on the
-salt. A hash line whose salt gives the data a length the call cannot take is rejected when the hash
-file is loaded. The self-test uses a salt of the shortest length that suits every such call.
+salt. A hash line whose salt gives the data a length the call does not accept is rejected when the
+hash file is loaded. The self-test uses a salt of the shortest length that suits every such call.
 
 DES calls run in every kernel, with or without a loop or `pbkdf2`. Their key and their data are
 single values, as for `xor`. Their output of 8 bytes can be the result, which mode 4000 then
@@ -424,8 +425,8 @@ the lines it can parse. The two Cisco formats, `$dynamic_19$` and `$dynamic_20$`
 modes 2400 and 2410.
 
 Formats whose salt is binary, such as RADIUS, Telegram and net-md5, read it with `fromhex(salt)`.
-A salt with a null byte loads that way, and it can hold up to 128 bytes. These formats have no
-`-O` route.
+A salt with a null byte can be loaded that way, and it can hold up to 128 bytes. These formats have
+no `-O` route.
 
 A format that hashcat does not know, such as one defined in a local copy of `dynamic.conf`, can
 still be loaded with `-m 4000` and a recipe for what it computes:
@@ -436,8 +437,8 @@ hashcat --dynamic-x -m 4000 --hash-recipe 'sha1(salt . md5(pass))' hashes.txt wo
 
 ## Hash-modes with a stored recipe
 
-Many of hashcat's own hash-modes compute their hash with a recipe stored in the hash-mode, rather
-than with a kernel of their own. Hash-mode 1450, for example, runs `hmac_sha256(pass, salt)`. Such
+Many of hashcat's own hash-modes compute hashes with a recipe stored in the hash-mode rather than
+with a kernel of their own. Hash-mode 1450, for example, runs `hmac_sha256(pass, salt)`. Such
 a hash-mode reads its own hash format and needs no `--hash-recipe`. Its pure kernels are the recipe
 kernels of mode 4000. Where the hash-mode also has optimized kernels, `-O` runs those instead.
 
@@ -525,13 +526,14 @@ new number.
 | 37300 | 40081 | `SAP CODVN H (PWDSALTEDHASH) iSSHA-256` |
 | 37301 | 40082 | `SAP CODVN H (PWDSALTEDHASH) iSSHA-384` |
 
-Every hash function of the recipe language that has no hash-mode of its own also has a raw hash-mode,
-which hashes the password alone and takes the hex digest as its hash line. These are hash-modes 40084
-to 40176, so they appear in `-hh` and `--example-hashes` like any other hash-mode.
+Every hash function of the recipe language that has no hash-mode of its own also has a raw
+hash-mode, which hashes the password alone and takes the hex digest as its hash line. These are
+hash-modes 40084 to 40176, so they appear in `-hh` and `--example-hashes` like any other hash-mode.
 MD6-256 is not among them, because hash-mode 34600 already covers it and uses `md6256(pass)` for its
-pure kernels. Neither are xxHash64 and xxHash32. Hash-modes 39500 and 39600 cover them with the seed
-as the salt, and use `xxh64(pass, salt)` and `xxh32(pass, salt)` for their pure kernels. The same
-goes for lookup8, which hash-mode 44400 covers with the level as the salt and `lookup8(pass, salt)`.
+pure kernels. xxHash64 and xxHash32 are not among them either. Hash-modes 39500 and 39600 cover them
+with the seed as the salt, and use `xxh64(pass, salt)` and `xxh32(pass, salt)` for their pure
+kernels. The same goes for lookup8, which hash-mode 44400 covers with the level as the salt and
+`lookup8(pass, salt)`.
 
 | Mode | Name | Recipe |
 |---|---|---|
@@ -663,7 +665,7 @@ goes for lookup8, which hash-mode 44400 covers with the level as the salt and `l
   integrity check fails, `aes_unwrap` gives an all-zero key instead of hx's empty string.
 - The data of an AES call can hold one part of the salt's length, `salt`, `fromhex(salt)` or
   `frombase64(salt)`. A salt that leaves the data at a length the call cannot take is rejected when
-  the hash file is loaded, where hx would give an empty result. As the result, `aes_unwrap` then
+  the hash file is loaded, whereas hx would give an empty result. As the result, `aes_unwrap` then
   needs at least 24 bytes of data, for the 16 bytes mode 4000 compares. Such a call cannot be cut,
   be the left side of `==`, be followed by `salt` in a base64 result, or provide the key, IV or data
   of another AES call.
@@ -706,10 +708,10 @@ goes for lookup8, which hash-mode 44400 covers with the level as the salt and `l
   `utf16le` key, that is the length of its UTF-16LE form.
 - The seed of `xxh64` and `xxh32` and the level of `lookup8` must be a single part as well, but not
   `utf16le`. A call with a seed or a level cannot take `^N`.
-- `utf16le` accepts `pass`, `salt`, hex output and ASCII strings. It does not accept raw bytes or
-  feed the BLAKE2, Streebog, xxHash and lookup8 families yet, not even as an HMAC key. A password or salt with
-  invalid UTF-8 cannot match a recipe that applies `utf16le` to it, including as an HMAC key or as
-  the key or salt of `pbkdf2`.
+- `utf16le` accepts `pass`, `salt`, hex output and ASCII strings. It does not accept raw bytes, and
+  its output cannot yet feed the BLAKE2, Streebog, xxHash and lookup8 families, not even as an HMAC
+  key. A password or salt with invalid UTF-8 cannot match a recipe that applies `utf16le` to it,
+  including as an HMAC key or as the key or salt of `pbkdf2`.
 - `utf16be` decodes UTF-8 strictly: overlong forms, surrogates, code points above U+10FFFF and
   truncated sequences make the result empty. A string given to `utf16be` in the recipe must be
   well-formed. `utf16be` cannot apply to a decoded salt, password or field or be inside `utf16le`.
@@ -764,11 +766,12 @@ goes for lookup8, which hash-mode 44400 covers with the level as the salt and `l
 
 ## Not supported yet
 
-Mode 4000 supports only part of hx. It does not support nested or several loops, `if`, `emit`, key
-derivation other than `pbkdf2`, ciphers other than AES and DES or character encodings other than
-`utf16le` and `utf16be`. Hash families that are not listed under [Syntax](#syntax) are also
-unsupported. `length` is supported only in `length(aes_unwrap(kek, x)) > 0`. A recipe that uses an
-unsupported feature is rejected at startup with the reason and position of the error.
+Mode 4000 supports only part of hx. It does not support nested loops or more than one loop, `if`,
+`emit`, key derivation other than `pbkdf2`, ciphers other than AES and DES or character encodings
+other than `utf16le` and `utf16be`. Hash families that are not listed under [Syntax](#syntax) are
+also unsupported. `length` is supported only in `length(aes_unwrap(kek, x)) > 0`.
+A recipe that uses an unsupported feature is rejected at startup with the reason and position of
+the error.
 
 Mode 74000's dynamic plugin supports bcrypt. It runs on the CPU and is much slower for fast hashes.
 

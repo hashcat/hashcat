@@ -4,7 +4,7 @@
 
 Mode 74000 uses the Rust assimilation bridge to run custom hash-matching algorithms written in Rust. The bridge fits into the regular cracking workflow by replacing or extending internal kernel routines.
 
-hashcat calls the plugin's `calc_hash()` function to compute candidate hashes. This makes it possible to experiment with new or uncommon algorithms without modifying the core C code or writing OpenCL or CUDA kernels.
+Hashcat calls the plugin's `calc_hash()` function to compute candidate hashes. This makes it possible to experiment with new or uncommon algorithms without modifying the core C code or writing OpenCL or CUDA kernels.
 
 To implement a custom algorithm in Rust:
 
@@ -35,7 +35,7 @@ Example output:
 
 ### Prepare the hash line for hashcat
 
-Take the full hash and append a `*` followed by the salt (settings) portion to it. The appended settings must start and end with a `$`.
+Append a `*` followed by the salt (settings) portion to the full hash. The appended settings must start and end with a `$`.
 
     $y$j9T$uxVFACnNnGBakt9MLrpFf0$SmbSZAge5oa1BfHPBxYGq3mITgHeO/iG2Mdfgo93UN0*$y$j9T$uxVFACnNnGBakt9MLrpFf0$
 

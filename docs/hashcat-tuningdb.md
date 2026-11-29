@@ -6,9 +6,9 @@ This document explains what the database contains, how hashcat selects a row, an
 
 ## What it is
 
-Every file ending in `.hctune` under the `tunings` folder is read at startup. There is no single database file. hashcat loads all of them, in whatever order the directory hands them over, and the rows go into one table. The current tree carries 325 tuning rows across 4 files, plus 329 alias definitions in `Alias.hctune`.
+Every file ending in `.hctune` under the `tunings` folder is read at startup. There is no single database file. Hashcat loads all of them, in whatever order the directory hands them over, and the rows go into one table. The current tree carries 325 tuning rows across 4 files, plus 329 alias definitions in `Alias.hctune`.
 
-The split into files is for the people maintaining them, not for hashcat. File `Modules_default.hctune` holds broadly applicable rows, while `Device_GB10.hctune` holds rows for one GPU family. Your own file sits beside them and is read the same way.
+The files are split for maintainers' convenience, not for hashcat. File `Modules_default.hctune` holds broadly applicable rows, while `Device_GB10.hctune` holds rows for one GPU family. Your own file sits beside them and is read the same way.
 
 The database is skipped entirely for `--help`, `-I`, `--hash-info`, `--keyspace`, `--left`, `--show`, `--version` and `--identify`, because none of those launch a kernel.
 
@@ -52,11 +52,11 @@ Two kinds of alias exist and they work differently.
 
 `Alias.hctune` maps a card name to a name a group of rows is written under. `Tesla_K20` maps to `ALIAS_nv_real_simd`, and so do 32 other cards. This is a list, maintained by hand, and a card that did not exist when the list was written is not in it.
 
-A vendor alias is derived instead of looked up. hashcat takes the vendor id the backend already recorded when it enumerated the device, and turns it into `ALIAS_NV`, `ALIAS_AMD` or `ALIAS_INTEL`. CUDA, HIP and Metal each hardcode that id, and an OpenCL device gets one from its vendor string, so one field answers for every backend. A card released tomorrow gets its vendor's rows without anyone editing a file.
+A vendor alias is derived instead of looked up. Hashcat takes the vendor id the backend already recorded when it enumerated the device, and turns it into `ALIAS_NV`, `ALIAS_AMD` or `ALIAS_INTEL`. CUDA, HIP and Metal each hardcode that id, and an OpenCL device gets one from its vendor string, so the same field works across every backend. A card released tomorrow gets its vendor's rows without anyone editing a file.
 
 Three cases are deliberately excluded because the vendor ID does not identify the underlying silicon. Metal reports Apple for every device it drives, including an AMD card in an Intel Mac. Mesa reports itself. AMD's runtime reports the string `GenuineIntel` for an Intel CPU, which does not identify the runtime vendor. For those, hashcat falls back to the vendor prefix in the device name, which covers `NVIDIA `, `AMD `, `Intel` and `Apple M`.
 
-Vendor aliases apply to GPUs only. An AMD or Intel CPU reports its maker's vendor id exactly as that maker's GPUs do, and without that gate a Ryzen would start taking tuning measured on a Radeon.
+Vendor aliases apply to GPUs only. An AMD or Intel CPU reports its maker's vendor id exactly as that maker's GPUs do, and without that GPU-only check, a Ryzen CPU would use tuning values measured on a Radeon GPU.
 
 A vendor alias is tried after the file's own alias, so a row written for a narrower group still beats the vendor row.
 
@@ -64,14 +64,14 @@ A vendor alias is tried after the file's own alias, so a row written for a narro
 
 Put a file ending in `.hctune` in the `tunings` folder. No additional setup is required. A row with an incorrect device name is ignored without an error. Check the name against the startup output and remember to replace spaces with underscores.
 
-To find a Kernel-Accel value worth pinning, sweep `-n` against a hash of the mode you care about and read the speed back. A manual `-n` needs `--force`, because autotune sizes the launch itself.
+To find a Kernel-Accel value worth pinning, sweep `-n` using a hash from the mode you care about and measure the resulting speed. A manual `-n` needs `--force`, because autotune sizes the launch itself.
 
 This does not carry over to the scrypt modes. They choose Kernel-Accel and the TMTO by timing each way they can run, and the right Kernel-Accel depends on the N, r and p of the hash, which a row cannot match on. To fix the TMTO yourself, pass `--scrypt-tmto` on the command line. Autotune then sizes the launch for that TMTO.
 
-Kernel-Accel is a multiplier on the work item count, not the work item count itself, and Kernel-Loops is the number of iterations for a slow hash or the number of mutations for a fast one. Neither is an OpenCL thread count. hashcat maintains that itself and there is no column for it.
+Kernel-Accel is a multiplier on the work item count, not the work item count itself, and Kernel-Loops is the number of iterations for a slow hash or the number of mutations for a fast one. Neither is an OpenCL thread count. Hashcat maintains that itself and there is no column for it.
 
 ## What changed in this release
 
 Rows now match on the backend vendor id rather than on a list of 75 AMD and Intel card names. A device whose name no file mentions receives its vendor's tunings, where before it fell through to `DEVICE_TYPE_GPU` or to autotune.
 
-The database also carries 13 measured numeric Kernel-Accel rows for modes where a fixed value beats what autotune selects on the reference devices. Nine CPU bcrypt rows use `N` instead, setting the acceleration to the device processor count. Other rows leave acceleration on automatic.
+The database also carries 13 measured numeric Kernel-Accel rows for modes where a fixed value beats what autotune selects on the reference devices. Nine CPU bcrypt rows use `N` instead, setting the acceleration to the device processor count. Other rows leave acceleration to autotune.

@@ -26,7 +26,7 @@ One exception applies to mask attacks on devices that require vector data types 
 ## --keep-guessing can miss a colliding password
 ##
 
-hashcat reports cracked hashes through a buffer with one entry for each loaded hash. The buffer is emptied after every kernel invocation, and the first candidate to reach a hash occupies its entry. Without `--keep-guessing`, this is sufficient because hashcat stops searching for a hash after it is cracked.
+Hashcat reports cracked hashes through a buffer with one entry for each loaded hash. The buffer is emptied after every kernel invocation, and the first candidate to reach a hash occupies its entry. Without `--keep-guessing`, this is sufficient because hashcat stops searching for a hash after it is cracked.
 
 With `--keep-guessing`, the hash remains active and a second candidate can match it during the same kernel invocation. No free entry remains for that result, so it is dropped. Whichever candidate the device reaches first survives, and reversing the candidate order can therefore report a different password.
 
@@ -36,9 +36,9 @@ Number-of-MCU * Max-threads * Max-accel * Max-inner-loops * sizeof (plain_t)
 
 For example, on an RTX 4090: 128 * 1024 * 1024 * 1024 * 40 = 5,497,558,138,880 bytes = 5120 GB VRAM
 
-This requirement is impractical for a fast hash, but slow hashes have a lower bound. A slow hash reports from its `_comp` kernel once per work item, while its `_loop` kernel repeats key derivation for the same candidate instead of producing new candidates. The inner-loop factor therefore drops out, leaving the number of work items as the bound.
+This requirement is impractical for a fast hash, but the required buffer is smaller for slow hashes. A slow hash reports from its `_comp` kernel once per work item, while its `_loop` kernel repeats key derivation for the same candidate instead of producing new candidates. The inner-loop factor therefore drops out, leaving the number of work items as the bound.
 
-On an RX 7900 XTX, the required entries occupy 17 MB for mode 11600 and 396 MB for modes 23100, 24410 and 24420. hashcat does not currently allocate such a buffer, so those modes can lose collisions in the same way as fast hashes. Unlike the fast-hash case, however, retaining every collision would require a practical amount of memory.
+On an RX 7900 XTX, the required entries occupy 17 MB for mode 11600 and 396 MB for modes 23100, 24410 and 24420. Hashcat does not currently allocate such a buffer, so those modes can lose collisions in the same way as fast hashes. Unlike the fast-hash case, however, retaining every collision would require a practical amount of memory.
 
 ##
 ## Device memory usage may be limited by the maximum size of one allocation
@@ -68,5 +68,5 @@ When a kernel requires more registers than the hardware can provide, the CUDA ru
 
 This has no effect on a normal run because the context is destroyed when hashcat exits.
 
-Benchmarks previously kept the same context across every hash-mode test. Available device memory consequently decreased throughout the run, reducing performance and sometimes causing a runtime error. hashcat now destroys and recreates the context between modes to release that memory. If a device context cannot be recreated, hashcat skips the device instead of using an invalid handle.
+Benchmarks previously kept the same context across every hash-mode test. Available device memory consequently decreased throughout the run, reducing performance and sometimes causing a runtime error. Hashcat now destroys and recreates the context between modes to release that memory. If a device context cannot be recreated, hashcat skips the device instead of using an invalid handle.
 

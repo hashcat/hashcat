@@ -98,7 +98,7 @@ A character outside ASCII occupies more than one byte in UTF-8. It can be writte
   $\xe2$\x84$\x96
   $<the character>
 
-The six operations that emit bytes accept a directly written character: `$`, `^`, `i`, `v`, `o` and the string of `A`. Such a character compiles to one operation per byte, exactly as the escaped form spells out explicitly. The rule engine remains byte-oriented, and both forms consume the same number of the 31 available operations. A three-byte character consumes three operations, and hashcat identifies and rejects any rule that would exceed the limit.
+The six operations that emit bytes accept directly written characters: `$`, `^`, `i`, `v`, `o` and the string operand of `A`. Such a character compiles to one operation per byte, exactly as the escaped form spells out explicitly. The rule engine remains byte-oriented, and both forms consume the same number of the 31 available operations. A three-byte character consumes three operations, and hashcat identifies and rejects any rule that would exceed the limit.
 
 A byte that is not part of a complete UTF-8 sequence retains its literal one-byte meaning, so rule files containing raw bytes are unaffected.
 

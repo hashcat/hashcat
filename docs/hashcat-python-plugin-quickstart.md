@@ -2,19 +2,19 @@
 
 ## Introduction
 
-Mode `73000` cracks with a hash function you write in Python. hashcat does the parsing, the candidate
+Mode `73000` cracks with a hash function you write in Python. Hashcat does the parsing, the candidate
 generation, the salt handling, the status display and the outfile, and asks your code for one thing:
 the hash of a candidate under a salt.
 
-That makes it a way to attack a format hashcat has no mode for, a proprietary format, or a format you
-are still working out, without writing C and without writing a kernel. An existing Python
-implementation can often be used as it stands.
+You can attack a format with no dedicated hashcat mode, a proprietary format, or one you are still
+working out, without writing C or a kernel. An existing Python implementation can often be used as
+it stands.
 
 You need a `python3` that hashcat can find. See `hashcat-python-plugin-requirements.md` if that is in
 doubt.
 
-Mode `72000` is gone. It ran the same plugin on a free-threaded interpreter, which mode 73000 no longer
-needs, so `-m 73000` is the only Python mode.
+Mode `72000` is gone. It ran the same plugin on a free-threaded interpreter. Mode 73000 does not need
+one, so `-m 73000` is the only Python mode.
 
 ## Quick start
 
@@ -87,7 +87,7 @@ def calc_hash(password: bytes, salt: dict) -> str:
   return Yescrypt(n=4096, r=32, p=1, mode=Mode.MCF).digest(password=password, settings=settings).decode("utf-8")
 ```
 
-`ST_HASH` and `ST_PASS` are a line and the password that produces it. hashcat checks that pair before
+`ST_HASH` and `ST_PASS` are a line and the password that produces it. Hashcat checks that pair before
 every run, so a mistake in `calc_hash()` is reported as a failed self-test rather than as a run that
 cracks nothing.
 
@@ -103,7 +103,7 @@ hashcat -m 73000 --bridge-parameter1 ./yescrypt.py yescrypt.hash wordlist.txt
 ## When something is wrong
 
 An error in your plugin reaches the terminal as the Python traceback, naming the line, and the run
-stops. There is nothing to turn on for that.
+stops. No additional setting is needed.
 
 `hashcat-python-plugin-development-guide.md` covers salts, esalts, the optional hooks and what
 changed since hashcat 7.

@@ -43,23 +43,23 @@ Pelle & Ewald
 
 This workshop will teach you how to add a simple plugin to hashcat. At the end of the day, you will have a working plugin and know what steps to follow to add it to hashcat.
 
-The purpose of this workshop is to understand how hashcat works and what you need to do, more or less, to create your own plugin. After the workshop, you will have the knowledge to start working on your own plugins.
+Along the way, you will gain a practical understanding of how hashcat works.
 
 > **Tip**
 >
-> We will not explain in detail how hashcat works during the workshop. Want to learn more? Run into any problems? The hashcat Plugin Development Guide contains a lot of information. The manual can be found in the docs folder of the hashcat repository.
+> We will not explain in detail how hashcat works during the workshop. To learn more or resolve a problem, see the hashcat Plugin Development Guide in the docs folder of the hashcat repository.
 
-For this workshop, you need to possess basic knowledge of security and cryptography. It is also important that you know how to use hashcat via the command line. And that you understand how to enter the correct parameters to carry out the desired attack.
+For this workshop, you need a basic knowledge of security and cryptography. You also need to know how to use hashcat from the command line and provide the correct parameters for the attack you want to run.
 
 ## 1. hashcat knowledge boost
 
-Hashcat is a powerful open-source tool to crack passwords by using the GPU and sometimes CPU as well. In very simple attacks, hashcat is able to crack billions of password hashes per second.
+Hashcat is a powerful open-source password-cracking tool that uses the GPU and sometimes the CPU. In very simple attacks, hashcat can test billions of password hashes per second.
 
-During an attack, hashcat generates and processes password candidates and compares each result against the hash you are trying to crack. If it matches, the attack is successful and the password has been found.
+During an attack, hashcat generates and processes password candidates and compares each result against the hash you are trying to crack. If the result matches, the attack succeeds and the password has been found.
 
 > **Tip**
 >
-> This first chapter contains information that is useful before you start the workshop. After reading it, you will have learned important terminology and understand the best way to create a plugin. If you're familiar with all of this already, that's even better. You can move on to chapter 2 straight away.
+> This first chapter provides useful background for the workshop. It introduces important terminology and explains how to approach plugin development. If you already know this material, you can go straight to chapter 2.
 
 **Example of a successful MD5 attack**
 
@@ -91,12 +91,12 @@ Want to know more about how to use hashcat? Check out the wiki at https://hashca
 
 ## 1.1 Programming in hashcat
 
-The hashcat framework is written in C and the crypto-algorithms are written in OpenCL for the GPU.
+The hashcat framework is written in C, and its cryptographic algorithms are written in OpenCL for the GPU.
 
 You need two components to add a plugin to hashcat: a module and a kernel:
 
-- The module contains the attack's configuration written in C. This allows you to benefit optimally from hashcat's features and structure.
-- The kernel contains the cryptographic operations that allow you to go from password to answer. This is written in OpenCL so it can be executed on the GPU.
+- The module contains the attack's configuration, written in C. This lets your plugin use hashcat's features and structure.
+- The kernel contains the cryptographic operations that turn a password candidate into a result. It is written in OpenCL so it can run on the GPU.
 
 > **Tip**
 >
@@ -124,20 +124,20 @@ You need two components to add a plugin to hashcat: a module and a kernel:
 
 ## 1.3 Inside and outside kernels
 
-Hashcat supports two kernel types: inside and outside. The kernel file name indicates which attack the hash mode is able to carry out and the kernel type.
+Hashcat supports two kernel types: inside and outside. The kernel file name identifies the hash-mode, the attack type and the kernel type.
 
 | | |
 | --- | --- |
-| `m<number>-pure.cl` | If it contains the attack number without any other information, it is an 'outside' kernel. |
-| `m<number>_a3-pure.cl`<br>`m<number>_a3-optimized.cl` | Does the file name contain a0, a1 or a3? Then it is an 'inside' kernel for a specific attack mode. |
+| `m<number>-pure.cl` | A file name containing the hash-mode number without an attack-mode suffix identifies an 'outside' kernel. |
+| `m<number>_a3-pure.cl`<br>`m<number>_a3-optimized.cl` | A file name containing a0, a1 or a3 identifies an 'inside' kernel for a specific attack mode. |
 
 ### Inside kernel
 
-The 'inside' kernel is intended for fast algorithms where generating the passwords may take up more time than executing the cryptographic operations.
+The 'inside' kernel is intended for fast algorithms where generating passwords may take longer than executing the cryptographic operations.
 
 ### Outside kernel
 
-The 'outside' kernel is used for slow attacks where executing the cryptographic operations takes up most of the time, for instance when hashcat has to execute a large number of iterations or when a lot of memory is used. The advantage of the outside kernel is that you only have to create a single kernel file.
+The 'outside' kernel is used for slow attacks where the cryptographic operations take most of the time, for example when hashcat must execute many iterations or use a large amount of memory. An outside kernel needs only one kernel file.
 
 ## 1.4 Three attack modes
 
@@ -145,21 +145,21 @@ Hashcat has different attack modes that you can use. These modes are wordlist, c
 
 1. **Wordlist [-a 0]**
 
-   Hashcat tries all of the words on a list. For instance, one compiled based on context information from a case. This type of attack is also called a dictionary attack.
+   Hashcat tries every word in a list. For example, the list may be compiled from contextual information about a case. This type of attack is also called a dictionary attack.
 
 2. **Combinator [-a 1]**
 
-   Hashcat combines two word lists.
+   Hashcat combines two wordlists.
 
 3. **Brute-force [-a 3]**
 
-   Instead of trying existing words, you can also choose to generate new combinations. You can enter the following option in the console, for instance: `hello?d?d?d?d?d`. This means that hashcat tries all combinations from `hello00000` to `hello99999` in the attack.
+   Instead of trying existing words, you can generate new combinations. For example, you can use this mask: `hello?d?d?d?d?d`. Hashcat then tries every combination from `hello00000` to `hello99999`.
 
 > **Tip**
 >
-> Not every attack has the same performance. For instance, if an attack cracks 10 passwords per second, it makes more sense to compile a dictionary containing likely password candidates then using the brute-force option.
+> Not every attack has the same performance. For instance, if an attack cracks 10 passwords per second, it makes more sense to compile a dictionary of likely password candidates than to use the brute-force option.
 
-The OpenCL folder contains the kernels for all the hash modes. The file name shows what type of attack the hash mode covers:
+The OpenCL folder contains the kernels for all hash-modes. The file name shows which attack type the hash-mode covers:
 
 | | |
 | --- | --- |
@@ -172,36 +172,36 @@ The OpenCL folder contains the kernels for all the hash modes. The file name sho
 
 Some kernel files are pure while others are optimized, but what is the difference?
 
-- The 'pure' attack can process password lengths of up to 256 characters. Hashcat expects your plugin to be able to handle this maximum number of characters. Want to process fewer characters, such as for a 40-character password? Then you must state this explicitly in your module.
-- The 'optimized' attack is optimized for performance and can usually process fewer characters. The maximum password length is printed on the console when you start the attack. Generally, the maximum password length is 32 characters for optimized kernels. Want to try short passwords only? Then we recommend creating an optimized kernel since its performance is usually better.
+- The 'pure' kernel can process password lengths of up to 256 characters. Hashcat expects your plugin to handle this maximum. If it supports fewer characters, such as 40, state this explicitly in your module.
+- The 'optimized' kernel favors performance and can usually process fewer characters. The maximum password length is printed on the console when you start the attack. Generally, the maximum password length is 32 characters for optimized kernels. If you want to try only short passwords, use an optimized kernel because its performance is usually better.
 
 ## 1.5 GPU and CPU
 
-Hashcat is optimized for using the GPU for computations in an attack. The GPU is powerful and can handle multiple complex computations at the same time. However a powerful CPU is also important these days. Anti-GPU algorithms are more and more common, such as Scrypt and Argon. These algorithms require more memory and less traditional computations.
+Hashcat is optimized to use the GPU for attack computations. A GPU can handle many complex computations at the same time. However, a powerful CPU is also important. GPU-resistant algorithms such as scrypt and Argon2 are increasingly common. These algorithms require more memory and fewer conventional computations.
 
-It is important to consider, in each attack, what cryptographic operations are required and what hardware or combination of hardware is most suitable.
+For each attack, consider which cryptographic operations it requires and which hardware or combination of hardware is most suitable.
 
 > **Tip**
 >
-> If you want to start working on a new attack, check whether hashcat already contains a similar attack first. You can use that for your own attack. If there is no similar attack, opt for an outside kernel. Is the algorithm very fast? Then you can still convert your attack to an inside kernel.
+> Before working on a new attack, check whether hashcat already contains something similar that you can use as a starting point. If there is no similar attack, start with an outside kernel. If the algorithm is very fast, you can later convert it to an inside kernel.
 >
-> No stress, we will tell you more about this during the workshop.
+> Do not worry. We will explain this further during the workshop.
 
 ## 1.6 Sharing a plugin
 
-This workshop teaches you how to develop a new plugin. The advantage of a plugin is that it only contains the code that is needed for your attack. This way you don't have to change the source code of hashcat. If you want to share your plugin, you only need to share your module and kernel file. And if there is a new hashcat release that breaks your plugin, you only need to edit the plugin.
+This workshop teaches you how to develop a new plugin. A plugin contains only the code needed for your attack, so you do not have to change the hashcat source. To share it, you need only the module and kernel file. If a new hashcat release breaks the plugin, you need to update only those plugin files.
 
 ## 2. To do before the workshop
 
-It is important that you prepare some things on your laptop or computer prior to the workshop. This chapter explains what to do and why it is necessary.
+Complete the setup on your computer before the workshop. This chapter explains what to do and why it is necessary.
 
-You need a laptop with Linux or macOS for the workshop. If you are using a Windows laptop, you need to install the WSL (Windows Subsystem for Linux). You also need an IDE or text editor you feel comfortable working with.
+You need a laptop with Linux or macOS for the workshop. If you are using a Windows laptop, you need to install WSL (Windows Subsystem for Linux). You also need an IDE or text editor you feel comfortable working with.
 
 > **Tip**
 >
-> We recommend using version control. Git is a good option. You do not need it for the workshop but it will come in handy once you start working on your own plugins. You can use git to try out changes and revert to a stable point if necessary.
+> We recommend using version control. Git is a good option. You do not need it for the workshop, but it will come in handy once you start working on your own plugins. You can use Git to try changes and revert to a stable point if necessary.
 
-You must install hashcat on your laptop for the workshop, of course. We explain the necessary steps for this below.
+You must install hashcat on your laptop for the workshop. The necessary steps are below.
 
 ### Step 1: Unpack
 
@@ -209,7 +209,7 @@ This workshop contains the following files:
 
 - This manual
 - A sample hash: `example.hash`
-- Ready-made module and kernel: `module_12345.c` and `m12345-pure.cl`. Useful for having a look if you run into any trouble. Once you complete the workshop, you will have made your own files.
+- Ready-made module and kernel: `module_12345.c` and `m12345-pure.cl`. Use them as references if you run into trouble. By the end of the workshop, you will have created your own files.
 - Blank module and kernel: `module_template.c` and `m-template-pure.cl`. You will fill these templates during the workshop.
 
 ### Step 2: Install and compile hashcat
@@ -238,7 +238,7 @@ Want to know for sure that the compilation process was successful? Do this quick
 ./hashcat -a 3 -m 0 <hash> ?l?l?ldiebol
 ```
 
-What commands are you giving to hashcat with this?
+What does each argument do?
 
 - The `-a` stands for attack mode and 3 stands for brute-force
 - The `-m` stands for hash-type and 0 for MD5
@@ -246,7 +246,7 @@ What commands are you giving to hashcat with this?
 - The `?` stands for charset and the `l` for lowercase
 - The letters 'diebol' mean that the password ends with these characters
 
-So you are searching for a password that consists of 9 lowercase letters: studiebol
+You are therefore searching for a password that consists of 9 lowercase letters: studiebol
 
 > **Tip**
 >
@@ -254,7 +254,7 @@ So you are searching for a password that consists of 9 lowercase letters: studie
 
 ### Step 4: Create your own reference implementation
 
-If you are going to create a plugin, it is inconvenient to start working directly in hashcat. After all, you do not want to have to focus on hashcat's configuration before knowing what your hash looks like. It is also important to understand every step of the algorithm before starting in hashcat, so it is advisable to create a reference implementation first. This allows you to flesh out all the properties of your attack beforehand.
+It is easier to create a reference implementation before working directly in hashcat. First determine what the hash looks like without having to consider hashcat's configuration. A reference implementation also helps you understand every step of the algorithm and define all the properties of your attack beforehand.
 
 > **Tip**
 >
@@ -262,19 +262,19 @@ If you are going to create a plugin, it is inconvenient to start working directl
 >
 > - Create the reference implementation in a language you have mastered, such as Java or Python.
 > - Make sure you understand every step.
-> - Use print lines in every step so you can see whether the output is correct.
+> - Add print statements at every step so you can check the output.
 
-It is important that you follow this step and understand it thoroughly. It will provide the necessary details to create a plugin. This is important in crypto because the smallest mistake can lead to a hash not cracking. You also need this knowledge to execute optimizations.
+Follow this step and understand it thoroughly. It provides the details needed to create a plugin. In cryptography, the smallest mistake can prevent a hash from cracking. You also need this knowledge to implement optimizations.
 
 > **Tip**
 >
-> Good to know: for the workshop, we will be using a (made up) cryptographic implementation that uses MD5 to hash the password and AES-128 to subsequently decrypt the data.
+> Good to know: the workshop uses a fictional cryptographic implementation that hashes the password with MD5 and then decrypts the data with AES-128.
 
-In this implementation, MD5 is used as key derivation function (KDF). This turns a password into the key for the next step. The next step consists of using AES-128 to decrypt some data using the key. Usually you need an initial vector (IV) when using AES. However, to keep the example simple, we opted for using an IV that consists entirely of zeroes.
+In this implementation, MD5 is used as a key derivation function (KDF). It turns a password into the key for the next step, where AES-128 decrypts some data. AES usually needs an initialization vector (IV). To keep the example simple, the IV consists entirely of zeros.
 
 #### Create your own reference implementation for the workshop
 
-Have enough time and feel like it? Create your own reference implementation that executes the steps below. The encrypted data you will decrypt with your reference implementation is shown below.
+If you have enough time, create your own reference implementation of the steps below. The encrypted data to decrypt is also shown below.
 
 **Input for your reference implementation**
 
@@ -335,7 +335,7 @@ MD5 Digest after 10.000 iterations:
     9F 64 87 2F 52 74 B0 E1 A7 AA 59 CE 05 01 2D 0B | .d./Rt....Y...-.
 ```
 
-4. Use this hash as a key for AES-128 decryption. For this implementations, we are using 16 zero-bytes as IV.
+4. Use this hash as a key for AES-128 decryption. For this implementation, we use 16 zero bytes as the IV.
 
 **Decryption output**
 
@@ -353,15 +353,15 @@ Decrypted Text:
     00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 | ................
 ```
 
-5. Check the decrypted data. See all zeroes? Congratulations, you have found the password.
+5. Check the decrypted data. See all zeros? Congratulations, you have found the password.
 
 If your output is incorrect, check the intermediate steps once again to determine where the problem lies.
 
 ### Java reference implementation
 
-Might be helpful and serve as inspiration for your own reference implementation.
+This example may help you create your own reference implementation.
 
-**Java reference example Workshop**
+**Java reference example for the workshop**
 
 ```java
 public class WorkshopReference {
@@ -423,9 +423,9 @@ Utils.hexToBytes("49493e63559ba3669b1b14ad958aaed1086433a1bcd2d1ac9df28ced1d14f8
 
 ## 3. The module
 
-Did your reference implementation work? And you understand all the necessary steps? Then you are ready to start the workshop. This chapter describes all the necessary steps. We have prepared a number of things for you. This prevents you from getting stuck and ensures that you have a working plugin at the end of the workshop.
+Did your reference implementation work, and do you understand all the necessary steps? Then you are ready to start the workshop. This chapter guides you through the remaining work. The provided templates help you avoid getting stuck and finish with a working plugin.
 
-You need to create a module and a kernel for a plugin. The workshop contains two templates you can use to turn your reference implementation into a hashcat plugin. These templates contain the minimum basic elements for a plugin.
+You need to create a module and a kernel for a plugin. The workshop contains two templates that you can use to turn your reference implementation into a hashcat plugin. These templates contain the minimum elements a plugin needs.
 
 |   |   |
 |---|---|
@@ -434,7 +434,7 @@ You need to create a module and a kernel for a plugin. The workshop contains two
 
 ### Step 1: Give your plugin a unique attack number
 
-This number provides a unique identifier for your plugin. Choose a five digit number. This number ensures hashcat recognizes your plugin and uses it to start your attack.
+This number provides a unique identifier for your plugin. Choose a five-digit number. Hashcat uses it to recognize your plugin and start your attack.
 
 Rename the templates:
 
@@ -443,14 +443,14 @@ Rename the templates:
 
 > **Tip**
 >
-> This number is not just used in the file names, it is also used in the code. Are you copying a module and kernel from another developer so you can modify them? Make sure to replace this number everywhere or you may get confusing error messages and your plugin might not work.
+> This number is used both in the file names and in the code. If you copy another developer's module and kernel to modify them, replace the number everywhere. Otherwise, you may get confusing error messages and your plugin might not work.
 
 ### Step 2: Configure the module
 
-1. Put the `module_<number>.c` file in the `src/modules` folder. Note: This also contains the module files for the other plugins.
+1. Put the `module_<number>.c` file in the `src/modules` folder. This folder also contains the module files for the other plugins.
 2. Complete the configuration in your module. You can use the sample file `module_12345.c` as an example.
 
-Below is an explanation of what you need to enter and where.
+The following sections explain what to enter and where.
 
 **Basic configuration of the module template**
 
@@ -481,7 +481,7 @@ This means that the plugin is one of the relatively slow attack modes. You can r
 
 `DGST_POS0, DGST_POS1, DGST_POS2, DGST_POS3`
 
-These options indicate the order in which you want to verify the hash. Some encryption algorithms have the bytes in a different order after the last step for optimization purposes. In that case, you must specify the order. The order is not relevant for the plugin you are about to create since we will be checking for zeroes.
+These options specify the order in which hashcat verifies digest words. Some optimized implementations leave those words in a different order after the final step. In that case, you must specify the resulting order. The order is not relevant for this plugin because it checks for zeros.
 
 `static const u32 DGST_SIZE = DGST_SIZE_4_4;`
 
@@ -493,33 +493,33 @@ This is the size of the hash we want to verify. In our example, we wish to verif
 
 `static const u32 HASH_CATEGORY = HASH_CATEGORY_RAW_HASH;`
 
-You must specify the category for each attack. Refer to the `--help` to see what categories are available and determine which one is best suited for your attack.
+You must specify a category for each attack. Run hashcat with `--help` to see the available categories and choose the one best suited to your attack.
 
 `static const char *HASH_NAME = <<"enter a brief description of your attack here">>;`
 
-This should contain a short description of your attack. This is important so other developers will understand the purpose of your attack.
+This should contain a short description that helps other developers understand the purpose of your attack.
 
 `static const u64 KERN_TYPE = <<enter the attack number here>>;`
 
-Enter the unique number you chose for your plugin here. Please note: This number must be the same everywhere or your plugin will not work.
+Enter the unique number you chose for your plugin here. It must be the same everywhere or your plugin will not work.
 
 `OPTS_TYPE_PT_GENERATE_LE`
 
-For this plugin, we selected outside kernel. Passwords on the outside kernel are always generated in little-endian. This is why it says GENERATE_LE.
+For this plugin, we selected an outside kernel. Passwords for an outside kernel are always generated in little-endian form. This is why the option says GENERATE_LE.
 
-Please note: For the SHA engine, the password must be provided in big-endian (BE), so in that case you would need to swap the password on the GPU. In general, you should determine in advance how the password should be provided.
+For the SHA engine, the password must be provided in big-endian (BE) form, so you would need to swap it on the GPU. Determine the required byte order in advance.
 
 `SALT_TYPE_EMBEDDED`
 
-You will decrypt a piece of data with the plugin. This option indicates that you will use 'your own' data structure. This is not a standard 'salt', hashcat has a generic salt structure for this. For example, this struct can contain a master key or encrypted data. In other words, something that you cannot handle easily in the generic digest or salt structure.
+You will decrypt a piece of data with the plugin. This option indicates that you will use your own data structure. It is not a standard 'salt'. Hashcat has a generic salt structure for that. For example, this struct can contain a master key, encrypted data, or something else that does not fit easily in the generic digest or salt structure.
 
 `static const char *ST_PASS = <<"enter your test password here">>;`
 
-This is the self-test hash, which comes in handy during development. It is customary to use the password 'hashcat' here.
+This is the self-test password, which comes in handy during development. It is customary to use the password 'hashcat' here.
 
 > **Tip**
 >
-> Hashcat always carries out a self-test first, and a failed self-test now ends the session: hashcat prints "Aborting session due to kernel self-test failure." and stops. Pass `--self-test-disable` to skip it while you are developing. The self-test is followed by autotuning, which can generate a lot of noise on the console and make your own print lines hard to find. Pass `-n 1` to keep autotuning quiet.
+> Hashcat always carries out a self-test first, and a failed self-test now ends the session: hashcat prints "Aborting session due to kernel self-test failure." and stops. Pass `--self-test-disable` to skip it while you are developing. The self-test is followed by autotuning, which can generate a lot of noise on the console and make your own print statements hard to find. Pass `-n 1` to keep autotuning quiet.
 
 `static const char *ST_HASH = <<"enter your test hash here">>;`
 
@@ -527,7 +527,7 @@ Enter the hash for the test password 'hashcat' here. You can find this hash in t
 
 ### Example module_12345.c
 
-**Basic configuration in the module_12345.c**
+**Basic configuration in module_12345.c**
 
 ```c
 static const u32   ATTACK_EXEC    = ATTACK_EXEC_OUTSIDE_KERNEL;
@@ -574,11 +574,11 @@ const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t
 
 #### Explanation
 
-We have to define a struct which we can access in the module and in the kernel. It must contain 32 bytes of the encrypted data so we can decrypt that on the GPU. Above is the example from module_12345.c.
+We have to define a struct that we can access in both the module and the kernel. It must contain 32 bytes of encrypted data so we can decrypt it on the GPU. The example above comes from module_12345.c.
 
-In the configuration, we used `SALT_TYPE_EMBEDDED` to specify that we will be using such a struct. The example illustrates how to define it. Since an u32 consists of 4 bytes and we have 32 bytes of encrypted data in all, we will need a total of 8 x u32.
+In the configuration, we used `SALT_TYPE_EMBEDDED` to specify that we will use such a struct. The example illustrates how to define it. Since a u32 consists of 4 bytes and we have 32 bytes of encrypted data in all, we need a total of 8 x u32.
 
-In addition to defining the struct, you must also specify the size of the struct. This ensures that hashcat allocates the required amount of memory. You do this by entering the name of your struct in the method `module_esalt_size()`, in this case `workshop_t`. This is also shown in the example above.
+In addition to defining the struct, you must specify its size so hashcat allocates the required amount of memory. Enter the name of your struct in the method `module_esalt_size()`, in this case `workshop_t`. The example above shows this as well.
 
 **Example init_module workshop module_12345.c**
 
@@ -586,7 +586,7 @@ In addition to defining the struct, you must also specify the size of the struct
 module_ctx->module_esalt_size                 = module_esalt_size;
 ```
 
-Hashcat must also know that the `module_esalt_size()` method is being used. You do this by assigning the `module_esalt_size` method in `module_init()`. A method that `module_init()` does not assign keeps its default.
+Hashcat must also know that the `module_esalt_size()` method is in use. Assign the `module_esalt_size` method in `module_init()`. A method that `module_init()` does not assign keeps its default.
 
 ### Step 4: Define the temporary struct
 
@@ -619,9 +619,9 @@ void module_init (module_ctx_t *module_ctx){
 
 #### Explanation
 
-The temporary struct (`tmps_t`) ensures that hashcat maintains the data on the GPU and also processes it on the GPU. You will have to carry out an MD5 10,000 times for the workshop. We use this struct to store the intermediate results.
+The temporary struct (`tmps_t`) keeps data on the GPU for processing there. The workshop runs MD5 10,000 times, and this struct stores the intermediate results.
 
-The temporary struct consists of 4xu32 because an MD5 hash consists of 16 bytes, so we need 4 x u32. We also specify the size of the struct and ensure that the method is specified in `module_init()` so hashcat knows that this struct is the one being used.
+The temporary struct consists of 4xu32 because an MD5 hash consists of 16 bytes, so we need 4 x u32. We also specify the struct's size and assign the method in `module_init()` so hashcat knows which struct to use.
 
 ### Step 5: Add the hash_decode() method
 
@@ -685,15 +685,15 @@ The tokenizer for the module consists of 3 elements:
 
 **Number of characters**
 
-Every token shows the minimum and maximum length of the element. Our salt consists of 16 bytes, which amounts to 32 hexadecimal characters. The encrypted data consists of 32 bytes which amounts to 64 hexadecimal characters. The attribute `TOKEN_ATTR_VERIFY_HEX` states that these two elements must be interpreted as hexadecimal.
+Every token specifies the minimum and maximum length of its element. Our salt consists of 16 bytes, which amounts to 32 hexadecimal characters. The encrypted data consists of 32 bytes, which amounts to 64 hexadecimal characters. The attribute `TOKEN_ATTR_VERIFY_HEX` states that these two elements must be interpreted as hexadecimal.
 
 **Number of iterations**
 
-Your plugin should run the hash 10,000 times through MD5. To accomplish this the number of iterations, 10,000, must be interpreted as decimal. We use the attribute `TOKEN_ATTR_VERIFY_DIGIT` to achieve this.
+Your plugin should run the hash through MD5 10,000 times. To accomplish this, the iteration count of 10,000 must be interpreted as decimal. We use the attribute `TOKEN_ATTR_VERIFY_DIGIT` for that check.
 
 **Verification**
 
-In the last step, the tokenizer checks that the hash complies with these conditions. If your salt exceeds 32 characters, or the hash consists of more than 3 elements, the system will generate an error message.
+In the last step, the tokenizer checks that the hash meets these conditions. If the salt does not contain exactly 32 characters, or the hash does not contain exactly 3 elements, the system generates an error message.
 
 **2. Processing of tokenizer example from module_12345.c**
 
@@ -729,15 +729,15 @@ In the last step, the tokenizer checks that the hash complies with these conditi
 #### Explanation
 
 - To process the elements, you refer to a specific token buffer and then specify how to process it. In the example above, this translates to `hex_to_u32()` and `hc_strtoul()`.
-- The three elements are converted from hex characters to bytes so hashcat can work with them. These are stored in the corresponding fields of the structure for subsequent use.
+- The salt and encrypted data are converted from hexadecimal characters to bytes, while the iteration count is converted from decimal. The values are stored in the corresponding structure fields for subsequent use.
 
 > **Tip**
 >
-> Please note: Hashcat works primarily with u32. This is 4-bytes together!
+> Hashcat works primarily with u32 values. Each one contains 4 bytes.
 
 > **Tip**
 >
-> Hashcat offers many tools to convert all kinds of input. We urge you to look for examples in other modules. For instance, if you need base64 or want to know how to import binary data.
+> Hashcat offers many tools for converting input. Look at other modules for examples, such as when you need base64 or want to import binary data.
 
 ### Step 6: Add the hash_encode() method
 
@@ -745,10 +745,10 @@ In the last step, the tokenizer checks that the hash complies with these conditi
    correct hash format. Hashcat then compares the converted result against hashes
    already in the potfile.
 
-This is the example of this method from module_12345.c. The data in the different
-structures is converted back to the original hash format.
+This example of the method comes from module_12345.c. It converts the data in the
+different structures back to the original hash format.
 
-**hash_module_encode () example from module_12345.c**
+**module_hash_encode () example from module_12345.c**
 
 ```c
 const u32 *digest = (const u32 *) digest_buf;
@@ -776,9 +776,9 @@ return line_len;
 
 **Explanation**
 
-- We want to retrieve the 3 elements that were inserted in the various structures
-  in hash_module_decode() and convert them to the same format as the input.
-- The elements are converted from bytes to hexadecimal so hashcat can write
+- We retrieve the 3 elements inserted in the various structures by
+  module_hash_decode() and convert them to the same format as the input.
+- The binary elements are converted from bytes to hexadecimal so hashcat can write
   them to the console and to the potfile. The number of iterations written to the
   output is hardcoded for simplicity. It is important to stick to the same order
   and structure as the input, or else the verification of cracked hashes will not
@@ -786,9 +786,8 @@ return line_len;
 
 > **Tip**
 >
-> Hashcat uses a potfile to store hashed passwords and their associated cracked
-> results. This ensures that hashcat avoids unnecessary work if the hash has already
-> been cracked.
+> Hashcat uses a potfile to store hashes and their cracked passwords. This prevents
+> hashcat from repeating work for a hash that has already been cracked.
 
 ### Step 7: Add the init () method
 
@@ -811,31 +810,31 @@ void module_init (module_ctx_t *module_ctx)
 }
 ```
 
-We have explained the most commonly used methods and you added to them to your
-own module. You only need to do a few more things for this workshop.
+We have explained the most commonly used methods, and you have added them to your
+own module. Only a few steps remain in the workshop.
 
 ### Step 8: Gone through all of the steps? Let's compile
 
 1. Compile and test your module.
 
-Your module is now ready. You can leave the kernel empty for now. It is advisable to
-compile hashcat at this point. This has two advantages: you can check for compilation
-errors and ensure that the input data is processed correctly.
+Your module is now ready. You can leave the kernel empty for now. It is worth
+compiling hashcat at this point to check for compilation errors and ensure that the
+input data is processed correctly.
 
-To do this, print the first 8 bytes of your encrypted data in hash_module_decode():
+To do this, print the first 8 bytes of your encrypted data in module_hash_decode():
 
-**Example print line in the module**
+**Example print statement in the module**
 
 ```c
 printf("Printing the first 8 bytes of your data : %08X %08X \n", workshop->encrypted_data[0], workshop->encrypted_data[1]);
 ```
 
 Compile hashcat and start an attack with a small brute-force mask. You have not yet
-completed the kernel so the attack will not actually start. Hashcat does print the input of
-the self-test hash you specified. This allows you to check that your data matches your
-reference implementation.
+completed the kernel, so the attack will not actually start. Hashcat still prints the input
+of the self-test hash you specified, allowing you to check it against your reference
+implementation.
 
-**Example command-line**
+**Example command line**
 
 ```bash
 ./hashcat -a 3 -m 12345 docs/plugin-development-workshop/example.hash ?l?l
@@ -843,57 +842,54 @@ reference implementation.
 
 > **Tip**
 >
-> Before compilation, it is important to check that you completed all parts correctly.
-> Use the example file module_12345.c for this.
-> Are you getting compilation errors? Solve these before starting on the kernel.
+> Before compiling, check that you completed all parts correctly. Use the example file
+> module_12345.c for this. Fix any compilation errors before starting on the kernel.
 
 ## 4. The kernel
 
-If the compilation was successful, that's great! You can now get started on the kernel.
+If the compilation succeeded, you can now start working on the kernel.
 
 ### Step 9: Rename the template
 
-You will create an outside kernel prior to the workshop. We have already prepared this
-for you. You can use the blank kernel file 'm-template-pure.cl'.
+You will create an outside kernel for the workshop. A blank template is already
+available in the kernel file 'm-template-pure.cl'.
 
-- Add your unique attack number to the file name. This is the number you chose in
+- Add your unique hash-mode number to the file name. This is the number you chose in
   step 1 of this chapter.
 - Move the file to the OpenCL folder in hashcat.
 
 ### Step 10: Split your implementation
 
-An outside kernel usually contains a relatively slow cryptographic algorithm. To prevent
-the GPU from hanging for too long, attacks are split up into 3 stages: init(), loop()
-and comp().
+An outside kernel usually contains a relatively slow cryptographic algorithm. To keep
+the GPU responsive, the work is split into 3 stages: init(), loop() and comp().
 
 The names indicate what happens in each of the stages:
 
-- The algorithm is prepared in the init() stage
-- The loop() contains actions that must be repeated several times
-- In the compare() stage, the system checks whether the password has been
-  cracked
+- The init() stage prepares the algorithm
+- The loop() stage repeats the required operations
+- The compare() stage checks whether the password has been cracked
 
 > **Tip**
 >
-> When creating your own plugin, it is important to investigate what part is the best
-> match for the loop(). This part can be accessed several times. This will also show
-> you what parts come before and what comes after.
+> When creating your own plugin, determine which part of the algorithm belongs in
+> loop(). That part can run several times, which also shows what must come before and
+> after it.
 
-You can split things up as follows for the reference implementation:
+You can split the reference implementation as follows:
 
 |  |  |
 | --- | --- |
 | init() | Create the first MD5 from the password and salt. |
-| loop() | Run the first MD5 another 10,000 times through MD5 to generate the AES-key. |
-| comp() | Decrypt the encrypted data using the AES-key and check if this was successful. |
+| loop() | Run the first MD5 result through MD5 another 10,000 times to generate the AES-key. |
+| comp() | Decrypt the encrypted data using the AES-key and check whether decryption succeeded. |
 
 ### Step 11: Copy the structs
 
 1. Copy the defined structs from your module to the kernel. This ensures that you can
    also use the structs on the GPU.
 
-It is important that you synchronize the struct definitions between the module and the
-kernel, since hashcat does not synchronise the two automatically.
+Keep the struct definitions synchronized between the module and the kernel because
+hashcat does not synchronize them automatically.
 
 **Example of the struct esalt and tmps**
 
@@ -913,7 +909,7 @@ typedef struct workshop_temp
 
 ### Step 12: Insert your attack number in the kernel
 
-- Insert your unique attack number for each method so hashcat knows that it
+- Insert your unique hash-mode number into each method so hashcat knows that it
   belongs to the module with the same number.
 
 **Example init(), loop() and comp() from mempty_pure.cl**
@@ -934,7 +930,7 @@ KERNEL_FQ KERNEL_FA void m<number>_comp (KERN_ATTR_TMPS_ESALT (workshop_temp_t, 
 
 **Explanation**
 
-- All three methods have "KERN_ATTR_TMPS_ESALT (workshop_temp_t, workshop_t))" added to them. This must be specified for all three so hashcat can access your specific structs.
+- All three methods include "KERN_ATTR_TMPS_ESALT (workshop_temp_t, workshop_t))". It must be present in all three so hashcat can access your specific structs.
 
 > **Tip**
 >
@@ -980,10 +976,10 @@ KERNEL_FQ KERNEL_FA void m12345_init (KERN_ATTR_TMPS_ESALT (workshop_temp_t, wor
 
 **Explanation**
 
-- Every kernel method starts with an if-statement. This serves to verify whether the gid (global id) is below a specific value. In hashcat, the gid refers to a specific password. You write the kernel as if it processes a single password.
+- Most kernel methods start with a guard that checks whether the gid (global id) is below a specific value. In hashcat, the gid refers to a specific password. You write the kernel as if it processes a single password.
 - This kernel uses the MD5 implementation already available in hashcat.
 - The code pws[gid] refers to a specific password: pws[gid].i is the password and pws[gid].pw_len is the password length.
-- In replace, you can see that the first four characters of the MD5 are overwritten.
+- In replace, you can see that the first four bytes of the MD5 are overwritten.
 - The result is inserted in our tmp_t struct by using the gid. This is how hashcat knows which MD5 hash goes with what password.
 
 > **Tip**
@@ -992,7 +988,7 @@ KERNEL_FQ KERNEL_FA void m12345_init (KERN_ATTR_TMPS_ESALT (workshop_temp_t, wor
 
 ### Step 14: Adjust the loop() method
 
-- Insert the code to run the hash through the MD5 engine multiple times. For the workshop, we decided to trigger this loop 10,000 times.
+- Insert the code that runs the hash through the MD5 engine multiple times. For the workshop, the loop runs 10,000 times.
 
 **Example of the loop()**
 
@@ -1035,14 +1031,14 @@ KERNEL_FQ KERNEL_FA void m12345_loop (KERN_ATTR_TMPS_ESALT (workshop_temp_t, wor
 
 **Explanation**
 
-- Before hashcat starts calculating, it first consults the tmp_t struct to see what is stored in there.
-- At the end of the loop, the new MD5 is put back into the tmp_t struct for the next cycle. Hashcat itself triggers the loop until this has been done 10,000 times in all.
+- At the start of each loop, hashcat reads the intermediate value from the tmp_t struct.
+- At the end of the loop, the new MD5 value is written back to the tmp_t struct for the next cycle. Hashcat triggers the loop until it has run 10,000 times in all.
 
 ### Step 15: Fill the comp()
 
-- Enter the code to decrypt the data with AES-128-CBC and verify it for zeroes.
+- Enter the code to decrypt the data with AES-128-CBC and verify it for zeros.
 
-A lot goes on in the comp(). We split up the code and comments into three parts for this explanation.
+The comp() method does several things. The explanation divides its code and comments into three parts.
 
 **Part 1: Copying the AES tables**
 
@@ -1109,8 +1105,8 @@ KERNEL_FQ KERNEL_FA void m12345_comp (KERN_ATTR_TMPS_ESALT (workshop_temp_t, wor
 
 **Explanation**
 
-- The section on init() explained why we usually put everything below the if-statement. In some cases it is different and this is one of those cases.
-- AES decryption works with set tables that you must copy onto the GPU. A group of threads on the GPU can collaborate to prepare these tables. This requires all threads to collaborate, not just those allocated to a password, so the gid is not checked until after the copying operation.
+- The section on init() explained why we usually put everything below the guard. This case is an exception.
+- AES decryption uses tables that must be copied onto the GPU. A group of GPU threads can collaborate to prepare them. This preparation requires every thread, not just those allocated to a password, so the gid is not checked until after the copy.
 
 **Part 2: Decryption**
 
@@ -1141,8 +1137,8 @@ KERNEL_FQ KERNEL_FA void m12345_comp (KERN_ATTR_TMPS_ESALT (workshop_temp_t, wor
 
 **Explanation**
 
-- Hashcat retrieves the data required for decryption. In this case, the generated `aes_key` from the `tmp_t` struct and the decrypted data from our own struct: the esalt. If multiple hashes are attacked simultaneously, the `DIGESTS_OFFSET_HOST` is used to refer to the correct esalt.
-- This also contains the reference to aes-128-cbc that handles the decryption and uses the tables we copied. The result is placed in `decrypted_data[4]`.
+- Hashcat retrieves the data required for decryption. In this case, that is the generated `aes_key` from the `tmp_t` struct and the encrypted data from our own struct, the esalt. If multiple hashes are attacked simultaneously, `DIGESTS_OFFSET_HOST` refers to the correct esalt.
+- The AES-128-CBC decryption uses the tables copied above. The result is placed in `decrypted_data[4]`.
 
 ### Part 3: Checking the result
 
@@ -1158,21 +1154,21 @@ if ((decrypted_data[0] == 0) && (decrypted_data[1] == 0) && (decrypted_data[2] =
 
 **Explanation**
 
-- In this last step, hashcat checks whether the decryption process proceeded correctly and whether we found the correct password. It does so by checking whether the first 16 bytes (first 4 elements of `decrypted_data`) equal 0.
-- If the first 16 bytes are checked, the probability of a false positive outcome is very small, so we do not have to check all 32 bytes of the decrypted data.
-- We use the `mark_hash()` method to tell hashcat that the hash was found and what password is associated with it.
+- In this last step, hashcat checks whether decryption succeeded and the correct password was found. It checks whether the first 16 bytes (first 4 elements of `decrypted_data`) equal 0.
+- Checking the first 16 bytes makes the probability of a false positive very small, so we do not have to check all 32 bytes of the decrypted data.
+- The `mark_hash()` method records that the hash was found and which password is associated with it.
 
 ## Ready? Let's attack!
 
-Did you execute and verify all of the steps? Then you can now compile hashcat and run your own attack. We expect that it will not go smoothly the first time and you will get compilation errors. That's entirely normal. The compiler usually tells you clearly what went wrong. So read your error messages and then update your code.
+After executing and verifying every step, compile hashcat and run your own attack. You may get compilation errors on the first attempt, which is entirely normal. Read the error messages and update your code accordingly.
 
 Do not hesitate to look at the examples and use them if you do not know what to do. The idea is for you to end up with a working plugin, not to get bogged down by the syntax of OpenCL or C.
 
 ### Tip: Use print lines
 
-It makes sense in the course of development to check, for each step, whether the right outcome is returned and whether the byte sequence is correct for the next step. You can use print lines to achieve this. If you do not get the desired outcome, you will know exactly in which step things go awry and where you need to edit your code.
+During development, check the result of each step and confirm that its byte sequence is correct for the next one. Print statements can show exactly where a result first goes wrong and where you need to edit the code.
 
-Example print line in the console
+Example print statement in the console
 
 ```c
 printf("Printing your hash here : %08X %08X \n", ctx.h[0], ctx.h[1]);
@@ -1184,14 +1180,14 @@ printf("Printing your hash here : %08X %08X \n", ctx.h[0], ctx.h[1]);
 
 ## Conclusion!
 
-You have now worked through all of the steps needed to add a plugin to hashcat. We want to add two last bits of advice.
+You have now worked through all of the steps needed to add a plugin to hashcat. We want to add two final bits of advice.
 
-1. Always try to get your plugin to work correctly before doing anything else. So do not get too hung up on the performance at first, getting the right answer is the main thing.
-2. Is your plugin working? Now you can focus on performance. Cracking passwords is a high-intensity computing operation. A faster plugin equals shorter cracking times, which is crucial for your attack's deployability.
+1. Always get your plugin working correctly before doing anything else. Do not focus too much on performance at first. Getting the right answer is what matters.
+2. Once your plugin works, you can focus on performance. Password cracking is computationally intensive. A faster plugin means shorter cracking times, which makes your attack more practical.
 
 > **Tip**
 >
-> You can improve its performance through the cryptographic algorithm, GPU memory usage and low-level tweaks. If you do not know where to start, have a look at a similar plugin in hashcat. This can give you a reliable indication of what can be achieved in terms of performance.
+> You can improve performance by optimizing the cryptographic algorithm, GPU memory usage and low-level details. If you do not know where to start, look at a similar plugin in hashcat to see what performance may be achievable.
 
 Have any questions or ideas? Or would you like us to assist you? Feel free to let us know!
 
@@ -1203,9 +1199,9 @@ https://github.com/fse-a
 
 | Term | Meaning |
 | --- | --- |
-| Hash mode | 'Hash mode' means the method or algorithm that is used to convert passwords to hash values and vice versa. You need to know a password's hash mode to target your attack. Different applications and systems use different hash algorithms to store and validate passwords. |
-| Kernel | OpenCL code that is executed on the GPU. Mostly contains the cryptographic operations that are required to generate the correct answer. |
-| Module | Code in C containing the configuration of your plugin, such as the description, length and a self-test hash. |
-| Plugin | This is the term we use to describe your attack. A plugin always contains at least a kernel and a module. Sometimes there are also additional files as extra tooling. |
-| Temporary structure (tmp_t) | This is the struct we use to share data between the various kernel methods. It is used to save and share intermediate results. This struct is intended exclusively for use on the GPU. |
-| Embedded salt structure (workshop_t) | This is the struct we use to copy data from the CPU to the GPU and use it on the GPU. A piece of encrypted data or a key you need in a specific stage to verify something, for instance. |
+| Hash mode | 'Hash mode' means the method or algorithm used to convert passwords to hash values. You need to know a password's hash mode to target your attack. Different applications and systems use different hash algorithms to store and validate passwords. |
+| Kernel | OpenCL code that runs on the GPU and contains most of the cryptographic operations required to generate the correct result. |
+| Module | C code containing your plugin's configuration, such as its description, length and self-test hash. |
+| Plugin | The term used here for your attack. A plugin always contains at least a kernel and a module, and it may include additional tooling. |
+| Temporary structure (tmp_t) | The struct used to share data between kernel methods and store intermediate results. It is intended exclusively for use on the GPU. |
+| Embedded salt structure (workshop_t) | The struct used to copy data from the CPU to the GPU for use there. It can hold encrypted data or a key needed at a specific verification stage. |

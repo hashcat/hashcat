@@ -2,9 +2,9 @@
 
 ## What you need
 
-A Python 3 interpreter that the operating system can find. That is the whole requirement.
+All you need is a Python 3 interpreter that the operating system can find.
 
-hashcat does not load Python into its own process. It starts the interpreter as a separate program,
+Hashcat does not load Python into its own process. It starts the interpreter as a separate program,
 one process per CPU thread, and talks to each one over a pipe. Nothing about the build depends on
 Python: there are no headers to install and no runtime library to match against them.
 
@@ -22,7 +22,7 @@ requirements are a separate matter and are whatever its imports ask for.
 
 The name it looks for is `python3` on Linux and macOS, and `python` on Windows, resolved through
 `PATH` the same way a shell resolves it. An environment you have already activated therefore applies
-with nothing set for hashcat:
+without further hashcat configuration:
 
 - An activated virtual environment, because `activate` puts its `bin` or `Scripts` directory first on
   `PATH`.
@@ -95,8 +95,8 @@ free-threaded option that mode 72000 used to need is no longer relevant, so leav
 A Windows installation that is not on `PATH` is reached with `--bridge-parameter2`, for example an
 MSYS2 one at `C:\msys64\mingw64\bin\python.exe`.
 
-Beware the Microsoft Store stub. On a Windows that has never had Python installed, typing `python`
-opens the Store instead of running an interpreter. If hashcat reports that it cannot start `python`,
+Beware the Microsoft Store stub. On a Windows system without Python, typing `python` opens the Store
+instead of running an interpreter. If hashcat reports that it cannot start `python`,
 check that `python --version` prints a version in the same shell.
 
 ## Standard or free-threaded
@@ -111,7 +111,7 @@ more than one.
 ## Where the files live
 
 `Python/hcworker.py` and `Python/generic_hash.py` are read from hashcat's shared folder, which is the
-hashcat directory for a source build and `$PREFIX/share/hashcat` for an installed one. hashcat can
+hashcat directory for a source build and `$PREFIX/share/hashcat` for an installed one. Hashcat can
 therefore be started from any directory. A plugin named with `--bridge-parameter1` is read from
 wherever you point it.
 
@@ -122,5 +122,6 @@ of `docs/hashcat-assimilation-bridge.md`, so `-d` selects among them.
 
 Each worker holds its own copy of the salts as Python objects, so a large hash list costs that much
 memory per unit. Measured on 28 units with the shipped plugin, a worker is 19 MB at 100 salts, 28 MB at
-2000 and 167 MB at 20000, so 20000 salts over 28 units comes to about 4.7 GB. A few thousand salts is
-nothing. Tens of thousands is worth checking your memory for, and `-d` runs fewer units.
+2000 and 167 MB at 20000, so 20000 salts over 28 units comes to about 4.7 GB. A few thousand salts
+use relatively little memory. For tens of thousands, check available memory. Use `-d` to run fewer
+units.

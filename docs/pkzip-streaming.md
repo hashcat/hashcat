@@ -34,10 +34,10 @@ sample, stops the session with a task error. It is not reported as exhaustion.
 
 Potfile storage, `--show` and outfile checking are disabled, as with container modes.
 The `--remove` option is rejected because its hash-list rewrite would damage the ZIP.
-Use `--outfile` to retain recovered passwords. For ZIP input the hash field in the
-output is the archive path, which can be used as input again with the same member
-selection option. Inline input retains its inline format. Existing native PKZIP
-modes remain available for inputs that fit their buffers.
+Use `--outfile` to retain recovered passwords. For ZIP input, the hash field in the
+output is the archive path. The archive path can be used as input again with the same
+member selection option. Inline input retains its inline format. Existing native
+PKZIP modes remain available for inputs that fit their buffers.
 
 For self-tests and small oracle vectors only, a complete inline member is accepted:
 
@@ -68,4 +68,4 @@ inputs and `--backend-arg` for runtime options.
 Streaming trades the native modes' fixed data buffers for host verification and
 file reads. Stored members have a weaker initial filter and can be CPU or I/O bound.
 The mode removes the member-size barrier but cannot promise the same speed for every
-archive. Select `--hook-threads` using the actual workload.
+archive. Set `--hook-threads` based on the actual workload.

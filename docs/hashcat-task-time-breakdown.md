@@ -16,7 +16,7 @@ The report is hierarchical. An indented line belongs to the line above it, and e
 
 Every section ends with an `Other` line for time not accounted for by its detailed entries. The line is printed even when it is zero because unclassified time is important. If `Other` dominates a section, the available instrumentation cannot identify where most of that time was spent.
 
-A line for a stage that never ran is not printed at all. A run with `-m` given prints no autodetection line, and a run with no rules prints no rule loading line.
+A line for a stage that never ran is not printed at all. A run that specifies `-m` prints no autodetection line, and a run with no rules prints no rule loading line.
 
 ## The three top-level sections
 
@@ -30,7 +30,7 @@ Section `AFTER ATTACK` covers shutdown, including stopping monitors, flushing ou
 
 **Program and options setup.** Parsing the command line and finding the install and session folders. This is microseconds. If it is not, something is wrong with the filesystem underneath.
 
-**Session initialization.** Loading the backend runtimes and enumerating devices. Its detail lines split that into bridges and plugins, the runtime libraries themselves, and per device setup. A slow runtime load usually means a driver installation problem. Slow device setup on a system with many GPUs is normal and scales roughly with the device count.
+**Session initialization.** Loading the backend runtimes and enumerating devices. Its detail lines split that into bridges and plugins, the runtime libraries themselves, and per-device setup. A slow runtime load usually means a driver installation problem. Slow device setup on a system with many GPUs is normal and scales roughly with the device count.
 
 **Attack preparation.** Everything between having devices and being able to try a candidate. This is where a slow startup almost always lives, and its detail lines are the useful part of the report.
 
@@ -40,7 +40,7 @@ Section `AFTER ATTACK` covers shutdown, including stopping monitors, flushing ou
 
 **Check potfile.** Matches potfile entries against the loaded hashes and scales with both counts. This line identifies the cost of checking an already large potfile.
 
-**Prepare wordlists, masks and rules.** Setting up the candidate source. Its `Load and validate rules` child is the one to watch: a large rule file is compiled once here, and a few million rules is seconds.
+**Prepare wordlists, masks and rules.** Setting up the candidate source. Its `Load and validate rules` child is the one to watch: a large rule file is compiled once here, and compiling a few million rules can take seconds.
 
 **Build hash lookup bitmaps.** Sizing and filling the filter tables. Grows with the hash count.
 
@@ -53,7 +53,7 @@ Section `AFTER ATTACK` covers shutdown, including stopping monitors, flushing ou
     The cache key includes the hash mode, attack mode, `-O` setting, device, driver and module-specific build options. General workload settings such as `-w`, kernel loops and kernel acceleration do not force a rebuild. Mode 1500 is the exception: it builds a kernel around the salt and therefore compiles on every run.
   - **Other device session setup.** Allocates buffers and prepares kernel arguments. Its cost grows with the hash and device counts.
 
-**Kernel self-test** and **Kernel autotune.** Verifying the kernel produces a known answer, then measuring the best workload size. Both are small on fast hashes. On a very slow hash mode the autotune has to run real work to measure it, so seconds there are expected. Option `--force` does not skip autotune. Fixing all three values with `-T`, `-n` and `-u` skips the search, but the warm-up launches still run unless the module disables them.
+**Kernel self-test** and **Kernel autotune.** Verifying the kernel produces a known answer, then measuring the best workload size. Both are small on fast hashes. On a very slow hash mode, autotune has to run real work to measure it, so seconds there are expected. Option `--force` does not skip autotune. Fixing all three values with `-T`, `-n` and `-u` skips the search, but the warm-up launches still run unless the module disables them.
 
 ## What is not measured yet
 

@@ -4,7 +4,7 @@ Normally, hashcat writes recovered passwords in clear text to the outfile, potfi
 
 That trust model may be unsuitable when cracking a hash for someone else. A lost cryptocurrency wallet is a typical example: recovering its seed phrase can take days, and the result directly controls the funds.
 
-Option `--encrypt-with-pubkey` protects the recovered password. The customer creates a key pair and sends only the public key to the operator. hashcat encrypts each recovered password before writing it anywhere. The operator can run and monitor the job, then return the result, but only the customer can decrypt it.
+Option `--encrypt-with-pubkey` protects the recovered password. The customer creates a key pair and sends only the public key to the operator. Hashcat encrypts each recovered password before writing it anywhere. The operator can run and monitor the job, then return the result, but only the customer can decrypt it.
 
 ## Example: cracking a hash for someone else
 
@@ -22,7 +22,7 @@ writing RSA key
 
 The customer keeps `private.pem` and never sends it anywhere. They send you `public.pem` together with the hash. The public key is not secret. It can encrypt a result but cannot decrypt one.
 
-Use a 4096-bit key. It carries every password hashcat can report, except from a combinator or hybrid attack (`-a 1`, `-a 6`, `-a 7` or `-a 12`) with pure kernels on a hash mode that takes passwords longer than 175 bytes. Two words then make a password of up to 512 bytes, which needs 5392 bits, so use an 8192-bit key there. hashcat checks the key when the attack starts and reports the required minimum if it is too small.
+Use a 4096-bit key. It carries every password hashcat can report, except from a combinator or hybrid attack (`-a 1`, `-a 6`, `-a 7` or `-a 12`) with pure kernels on a hash mode that takes passwords longer than 175 bytes. Two words then make a password of up to 512 bytes, which needs 5392 bits, so use an 8192-bit key there. Hashcat checks the key when the attack starts and reports the required minimum if it is too small.
 
 ### Step 2: The operator cracks the hash
 
@@ -135,7 +135,7 @@ __No restore file is written.__ A restore file records the exact position that t
 
 __Every status format hides the position.__ Options `--status-json` and `--machine-readable` report the protected fields as zero, preventing a monitoring script from recovering information omitted from the screen. The keyspace total remains visible because the operator supplied the candidate source and already knows its size.
 
-__Some options are refused.__ These would write a password, its source word, or the position somewhere in the clear, so hashcat stops instead of half-protecting you:
+__Some options are refused.__ These would write a password, its source word, or the position somewhere in the clear, so hashcat stops rather than provide incomplete protection:
 
 | Option | Reason |
 | --- | --- |
@@ -146,10 +146,10 @@ __Some options are refused.__ These would write a password, its source word, or 
 | `--show` | Prints the potfile as it is, and plains from unprotected runs are in it in the clear. Run `--show` without the option to get the encrypted entries |
 | `--stdout` | Prints every candidate in the clear |
 
-__The key must be RSA and large enough for every payload.__ Elliptic-curve and Ed25519 keys are rejected. hashcat checks the key size before beginning the attack, against the longest password the hash mode, its kernel and the attack can report, plus the 96-byte binding header. With RSA-OAEP and SHA-256, a password of up to 256 bytes requires at least 3344 bits, and a 4096-bit key is recommended. A combinator or hybrid attack with pure kernels on such a mode joins two words into passwords of up to 512 bytes, which requires at least 5392 bits, and an 8192-bit key is recommended. A mode that limits passwords to fewer bytes needs less.
+__The key must be RSA and large enough for every payload.__ Elliptic-curve and Ed25519 keys are rejected. Hashcat checks the key size before beginning the attack, against the longest password the hash mode, its kernel and the attack can report, plus the 96-byte binding header. With RSA-OAEP and SHA-256, a password of up to 256 bytes requires at least 3344 bits, and a 4096-bit key is recommended. A combinator or hybrid attack with pure kernels on such a mode joins two words into passwords of up to 512 bytes, which requires at least 5392 bits, and an 8192-bit key is recommended. A mode that limits passwords to fewer bytes needs less.
 
-A 2048-bit key can carry only 190 bytes after OAEP overhead, and the binding header takes 79 of them. hashcat rejects a key that is too small for the attack rather than risk reaching a password that cannot be encrypted. With `--force` it runs anyway and cuts a longer password to fit, with a warning. The encrypted result is the only copy of the password hashcat writes, so the rest of a cut password is lost. If encryption fails during a run, hashcat aborts instead of writing the password in clear text.
+A 2048-bit key can carry only 190 bytes after OAEP overhead, and the binding header takes 79 of them. Hashcat rejects a key that is too small for the attack rather than risk reaching a password that cannot be encrypted. With `--force` it runs anyway and cuts a longer password to fit, with a warning. The encrypted result is the only copy of the password hashcat writes, so the rest of a cut password is lost. If encryption fails during a run, hashcat aborts instead of writing the password in clear text.
 
-__OpenSSL 3 is required at runtime.__ hashcat loads it only when this option is used and does not link against it. A machine without OpenSSL can therefore run hashcat normally and reports the missing library only when encryption is requested.
+__OpenSSL 3 is required at runtime.__ Hashcat loads it only when this option is used and does not link against it. A machine without OpenSSL can therefore run hashcat normally and reports the missing library only when encryption is requested.
 
 __This option does not protect against a malicious operator.__ It prevents the protected run from writing or displaying the password, but an operator who controls the machine can rerun hashcat without the option or inspect process memory. Its benefit is that the protected run itself produces no usable password, so obtaining one requires a deliberate additional action. Where that distinction matters, combine it with an operational control such as responding to the result before a second run can finish.

@@ -6,16 +6,17 @@
 
 1. Earlier cracks on salted hash lists
 
-Large hash lists mostly contain salted hashes, usually with one hash per salt, so the order in
-which hashcat pairs candidates with salts determines how soon each salt is cracked. Previously,
-hashcat tested a whole chunk of candidates against one salt before moving on to the next. A strong
-candidate therefore reached a salt only after the whole chunk had been tested against every salt
-before it.
+Large hash lists mostly contain salted hashes, usually with one hash per salt. For these lists, the
+order in which hashcat pairs candidates with salts determines how soon each salt is cracked.
+Previously, hashcat tested a whole chunk of candidates against one salt before moving on to the
+next. A strong candidate therefore reached a salt only after hashcat had tested the whole chunk
+against every earlier salt.
 
 Every attack now prepares each part of a chunk once and tests it against every uncracked salt before
 preparing the next part. Candidates from the first rules or mask positions are therefore tested
-against the whole list first. The order does not reduce the work needed to exhaust a keyspace, but
-it determines when the cracks occur, which matters for any run that is stopped before it finishes.
+against the whole list first. The order does not reduce the work needed to exhaust a keyspace. It
+still determines when the cracks occur, which matters for any run that is stopped before it
+finishes.
 
 A fast hash kernel still loops over every rule, mask position or word in its part, so for fast
 hashes the ordering applies per part rather than per candidate. With "-S", candidates in a chunk
@@ -24,18 +25,19 @@ are already complete, so the chunk is a single part and no salt is cracked soone
 
 Preparing each part once also saves work. For slow hashes, the amplifier kernel and any UTF-16
 conversion now run once per part for all salts instead of once per salt. Through the new module hook
-"module_salt_sweep()", a kernel can also test many uncracked salts in one launch, so hashcat
-launches it once per group of salts instead of once per salt. The optimized "-a 0" and "-a 3"
-kernels of hash-modes 2811 and 5500 use it, except for mode 5500 under Metal and Apple's OpenCL. On
-an RTX 4090, mode 2811 took 32 seconds instead of 46 for 100000 salts against 10^7 candidates, and
-mode 5500 attacks with 1000 challenges ran 9-330x as fast.
+"module_salt_sweep()", a kernel can also test many uncracked salts in one launch. Hashcat therefore
+launches that kernel once per group of salts instead of once per salt. The optimized "-a 0" and
+"-a 3" kernels of hash-modes 2811 and 5500 use the hook, except for mode 5500 under Metal and
+Apple's OpenCL. On an RTX 4090, mode 2811 took 32 seconds instead of 46 for 100000 salts against 10
+million candidates. On the same GPU, mode 5500 attacks with 1000 challenges ran 9 to 330 times as
+fast.
 
 2. Known password fragments in PCFG attacks
 
 The "mask" setting in attack-mode 4 requires the password length and the position of each known
 character. The new "contains" setting accepts known fragments whose positions are unknown, such as a
-year, a name or four digits of a PIN. It retains only candidates containing the fragment and filters
-the grammar in the same way as "mask".
+year, a name or four digits of a PIN. It retains only candidates containing the specified fragments
+and filters the grammar in the same way as "mask".
 
 Fragments use mask syntax, so "contains=19?d?d" accepts any year in the 1900s. Fragments separated
 by commas must all appear without sharing a byte, as in "contains=1987,tom". See
@@ -45,37 +47,55 @@ by commas must all appear without sharing a byte, as in "contains=1987,tom". See
 
 Previously, each GPU work item computed an entire scrypt candidate and kept its full SMix state,
 which did not fit in registers and spilled to memory. Under CUDA, HIP and NVIDIA OpenCL, four work
-items now share one candidate, keeping the state in registers. Under HIP, the four work items
-exchange values through DPP, and at r=16, where the state is too large for registers, part of it is
-kept in LDS. Autotune also measures TMTO, lane count and candidate count on each GPU. Previously,
-each module selected its TMTO using a fixed rule before any kernel had run.
+items now share one candidate, keeping the state in registers. This applies to other scrypt-based
+hash-modes as well, such as the Ethereum (15700), MultiBit (22700 and 27700), Exodus (28200) and
+Bisq (29800) wallets. Under HIP, the four work items exchange values through DPP. At r=16 under HIP,
+the state is too large for registers, so part of it stays in LDS. Autotune also measures TMTO, the
+lane count and the candidate count on each GPU. Previously, each module selected its TMTO using a
+fixed rule before any kernel had run.
 
 With mode 8900, hashcat runs 2.3 to 3.2 times as fast on an RTX 4090 and an RX 7900 XTX at all but
 the lowest cost setting. Where four work items share a candidate, a quarter as many candidates keep
 a GPU fully occupied, so a shorter wordlist is enough.
 
-4. Keyspaces beyond 2^64
+4. Support for 128-bit keyspaces
 
-Hashcat previously stored every keyspace position and count in 64 bits. An "-a 3" mask whose
-candidates passed that range was refused, even ?a^10, whose base of 95^7 words fits easily. Products
-such as the lines of a wordlist times its rules, or a keyspace times many salts, saturated or
-wrapped, so these runs showed no total, or a wrong total, percentage and estimate. "--skip" and
-"--limit" could not address a position beyond 2^64.
+Hashcat previously stored every keyspace position and count in 64 bits. An "-a 3" mask was refused
+if its candidates went past that range. This included ?a^10, although its base of 95^7 words fits
+easily. Products such as the number of wordlist lines times the number of rules, or a keyspace times
+many salts, saturated or wrapped. The affected runs showed no total or an incorrect total,
+percentage and estimate. "--skip" and "--limit" could not address a position past the 64-bit limit.
 
-Keyspace positions and counts now have 128 bits on 64-bit hosts. "--skip" and "--limit" accept
-values up to 2^128-1, and an "-a 3" mask runs, with or without rules, as long as a round's
-candidates stay below 2^128, which allows masks up to ?a^19. Feeds gained 128-bit entry points, so
-"-a 1", "-a 6", "-a 7" and "-a 12" with rules, PCFG attacks ("-a 4") and table attacks ("-a 5") also
-count, skip to and crack candidates beyond 2^64. The mask part of "-a 6", "-a 7" and "-a 12" still
-has to fit in 64 bits. The status screen, "--status-json", "--machine-readable", "--keyspace",
-"--total-candidates" and the crack positions in an outfile show exact values, and every value below
-2^64 prints as before.
+Keyspace positions and counts now have 128 bits on 64-bit hosts. "--skip" and "--limit" accept any
+128-bit value. An "-a 3" mask runs, with or without rules, as long as the number of candidates in a
+round fits in 128 bits. This allows masks up to ?a^19. Feeds gained 128-bit entry points. As a
+result, "-a 1", "-a 6", "-a 7" and "-a 12" with rules, PCFG attacks ("-a 4") and table attacks
+("-a 5") also count, skip to and crack candidates past the 64-bit limit. The mask part of "-a 6",
+"-a 7" and "-a 12" still has to fit in 64 bits. The status screen, "--status-json",
+"--machine-readable", "--keyspace", "--total-candidates" and the crack positions in an outfile show
+exact values, and every value that fits in 64 bits prints as before.
 
 A 32-bit host keeps 64-bit counts and the previous limits. Brain clients that reserve attack ranges
-stop at a round that goes past 2^64, because the brain protocol still carries 64-bit positions.
-Restore files keep their layout. The high half of a position goes into a slot that every reader
-overwrites, so older restore files resume as before. Tools that read progress counts from
-"--machine-readable" or "--status-json" must accept values beyond 2^64.
+stop at a round that goes past the 64-bit limit, because the brain protocol still carries 64-bit
+positions. Restore files keep their layout. The high half of a position goes into a slot that every
+reader overwrites, so older restore files resume as before. Tools that read progress counts from
+"--machine-readable" or "--status-json" must accept values wider than 64 bits.
+
+5. Token mask attack
+
+A mask position holds one byte. A character that takes several bytes in UTF-8, such as a Cyrillic
+letter or an emoji, therefore does not fit in one position. The new token mask attack, "-a 13", uses
+the same mask syntax, but its custom charsets "?1" to "?8" hold tokens instead of bytes. A charset
+file contains one token per line, so one mask position can hold a multibyte character, a syllable or
+a whole word. The new "tokensets/" folder contains 20 ready-made token files: emoji, the Cyrillic,
+Greek, Hebrew and Arabic alphabets, the two Japanese kana scripts, and the letters beyond A to Z
+used by Latin-script languages such as French, German, Polish and Turkish.
+
+On fast hashes without rules, the device expands the trailing mask positions with the same engine
+used by PCFG and table attacks. A token mask therefore runs within a small factor of a byte mask of
+the same size. "-a 13" is an alias for the "tokenmask" feed of attack-mode 8. The attack takes one
+mask per run. The options "--increment", "--skip", "--limit" and "--restore" work with it, as do
+rules. See "docs/hashcat-tokenmask.md".
 
 ##
 ## New Hash Modes
@@ -94,6 +114,7 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added mode 29534: LUKS v1 SHA-512 + Blowfish
 - Added mode 29544: LUKS v1 RIPEMD-160 + Blowfish
 - Added mode 30800: TronLink Wallet (PBKDF2-HMAC-SHA512, AES-256-CTR)
+- Added mode 32501: Dogechain.info Wallet (AES-GCM)
 - Added mode 34900: Dashlane (legacy, local master password)
 - Added mode 35900: Hashids (salt search)
 - Added mode 36001: BIP39 Seed Recovery (ASCII, P2SH/P2PKH/P2WPKH)
@@ -136,7 +157,9 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added mode 46000: Phantom Wallet (scrypt + XSalsa20-Poly1305)
 - Added mode 46001: Phantom Wallet (PBKDF2-HMAC-SHA256 + XSalsa20-Poly1305)
 - Added mode 46002: Lace Wallet (SBV1, Argon2id + ChaCha20-Poly1305)
+- Added mode 46003: Cardano EMIP-003 Wallet (PBKDF2-HMAC-SHA512, ChaCha20-Poly1305)
 - Added mode 47000: OSDP Secure Channel (SCBK)
+- Added mode 47001: OSDP Secure Channel (MK)
 
 ##
 ## New Features and Options
@@ -157,6 +180,8 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added support in modes 13400, 34300 and 34301 (KeePass) for the 64 bytes contributed by a Windows
   user account to a database's composite key. The account data is appended to the hash line as
   "*2*128*" followed by 128 hex characters
+- Modes 22000 (WPA-PBKDF2-PMKID+EAPOL) and 22001 (WPA-PMK-PMKID+EAPOL) now crack 802.11r FT EAPOL
+  records (type 04) of key version 2, whose MIC some clients take with HMAC-SHA1 instead of AES-CMAC
 - Increased the plaintext limit in the pure kernels for mode 99999 (Plaintext) from 55 to 256
   characters
 - Added support in hash recipes (mode 4000) for xxh64 and xxh32, with an optional seed from salt,
@@ -167,9 +192,10 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - The "--hash-info" option now also reports the expected encoding for a separate salt field, plain,
   HEX or BASE64, as a Salt.Encoding line and as "salt_encoding" under "--machine-readable". Modes
   with an embedded salt do not report this field
-- Hashcat now reports how much long salts reduce the space for passwords in optimized kernels that
-  store both in one buffer, with a notice when a salt leaves less room than the password limit and a
-  Combined.Len.Max line in "--hash-info". Before, such a run ended as Exhausted without a warning
+- Hashcat now reports how much a long salt reduces the space for a password in optimized kernels
+  that store both in one buffer. It prints a notice when a salt leaves less room than the password
+  limit and adds a Combined.Len.Max line to "--hash-info". Before, such a run ended as Exhausted
+  without a warning
 - Added a "$user$realm$checksum$data" layout to the Kerberos 5 hash-modes 7500, 13100, 18200, 19800,
   19900, 35300, 35400 and 38500, alongside their existing layouts. Hash lines written to outfiles
   and the potfile retain the layout in which they were loaded
@@ -195,8 +221,13 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added the feed "prince" to attack-mode 8, also reachable as attack-mode 10. It generates
   princeprocessor's candidates in the same order as pp, round schedule included, and builds them on
   the device for most fast hash-modes
+- Added "-a 13", a token mask attack whose custom charsets hold whole tokens instead of single
+  bytes, with 20 token sets for emoji, non-Latin scripts and the extra letters of Latin-script
+  languages
 - Added the rule function AN"STR" from JtR, which inserts the string STR at position N, or appends
-  it for N = z. Any character not in STR can delimit it, and each byte counts as one rule function
+  it for N = z. The quotes are only delimiters. The character after N opens the string and its next
+  occurrence closes it, so A2"xy", A2/xy/ and A2.xy. are the same rule. Each byte of STR counts as
+  one rule function
 - Added the rule "NnXY" to replace occurrence n of the character X with Y, counting from 0. The rule
   works in files loaded with "-r" as well as with "-j" and "-k"
 
@@ -211,8 +242,8 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - A new session no longer replaces the restore file that an earlier session of the same name left
   behind. The file is moved aside with its last modification time appended to its name
 - Allowed --show, --left, --keyspace, --total-candidates, --lookup, --identify and --hash-info to
-  start while a cracking session of the same name is running, by adding the operation to the
-  session name, also under "--session"
+  start while a cracking session of the same name is running. To allow this, hashcat adds the
+  operation to the session name, including under "--session"
 - Added advice at the end of runs that leave a restore file, identifying the option that prints the
   command to resume the session
 - Added the "HASHCAT_SCRYPT_NATIVE_CUBIN" environment variable. Setting it to 1 under CUDA makes
@@ -269,8 +300,8 @@ overwrites, so older restore files resume as before. Tools that read progress co
   "%LOCALAPPDATA%\hashcat" or a portable copy's folder. The kernel cache follows the profile
   folder on Windows and uses the XDG cache directory for portable Linux and macOS copies
 - Progress counts in the status view, "--machine-readable" and "--status-json" can now exceed 2^64
-  without losing precision. Parsers must accept wider values. A "--stdin-count" hint now still gives
-  a total when its product with rule and salt counts exceeds 2^64
+  without losing precision. Parsers must accept wider values. A "--stdin-count" hint now gives a
+  total even when its product with rule and salt counts exceeds 2^64
 - Changed Time.Estimated to show "Next Century (> 100 years)" for estimates of 100 years or more
   and "Next Big Bang (> 13.7 billion years)" for estimates of at least 13.7 billion years.
   Previously, it displayed dates until the C library could no longer format them, which occurs
@@ -293,6 +324,7 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added "tools/copay2hashcat.py" for mode 37230 (Copay Wallet Backup (sjcl, AES-CCM))
 - Added "tools/dashlane2hashcat.py" for mode 34900 (Dashlane (legacy, local master password))
 - Added "tools/dogechain2hashcat.py" for mode 32500 (Dogechain.info Wallet)
+- Added "tools/emip32hashcat.py" for mode 46003 (Cardano EMIP-003 Wallet)
 - Added "tools/encfs2hashcat.py" for mode 2200 (EncFS (AES))
 - Added "tools/ethereum2hashcat.py" for modes 15600 and 15700 (Ethereum Wallet, PBKDF2-HMAC-SHA256
   and SCRYPT)
@@ -304,6 +336,8 @@ overwrites, so older restore files resume as before. Tools that read progress co
 - Added "tools/openssl2hashcat.py" for mode 2300 (OpenSSL enc (AES-CBC, EVP_BytesToKey))
 - Added "tools/opvault2hashcat.py" for mode 8200 (1Password, cloudkeychain)
 - Added "tools/osdp2hashcat.py" for mode 47000 (OSDP Secure Channel (SCBK))
+- Added "--mk" to "tools/osdp2hashcat.py", which writes the lines of mode 47001 (OSDP Secure
+  Channel (MK))
 - Added "tools/phantom2hashcat.py" for modes 46000 and 46001 (Phantom Wallet)
 - Added "tools/polkadot2hashcat.py" for mode 45600 (SubWallet / polkadot-js keyring (scrypt +
   XSalsa20-Poly1305))
@@ -391,9 +425,9 @@ Results depend on the device, runtime and workload.
   estimate for a loop launch not yet timed with the current launch shape. Previously, such a launch
   kept a host core spinning until it ended
 - Increased the speed of mode 11600 (7-Zip) on archives sharing one NumCyclesPower by grouping them
-  under one salt, so one key derivation per candidate serves them all. A set of 70 archives took
-  7.2 seconds instead of 331 on a Radeon PRO W7800, and 20 archives took 2.8 seconds instead of 27.5
-  on a CPU under PoCL
+  under one salt, so one key derivation per candidate serves them all. A set of 70 archives took 7.2
+  seconds instead of 331 seconds on a Radeon PRO W7800, and 20 archives took 2.8 seconds instead of
+  27.5 seconds on a CPU under PoCL
 - Increased the speed of the optimized kernels for hash-mode 34600 (MD6 (256)) by 2.0-2.6x on a
   Radeon PRO W7800 and an RTX A400. They now keep the MD6 state in a 128 word ring buffer instead of
   a 2048 word linear buffer
@@ -411,13 +445,14 @@ Results depend on the device, runtime and workload.
   29200, whose decoders perform expensive work per hash, by parsing them across all CPU cores
 - Increased the speed of the pure kernels of hash-modes 7500, 13100 and 18200 (Kerberos 5, etype 23)
   by hashing passwords of up to 27 ASCII characters with one MD4 block and rejecting candidates in
-  stages. On an RTX 4090, the benchmark gained 5-13% and a wordlist with rules ran 2.1-3.2x as fast
+  stages. On an RTX 4090, the benchmark gained 5-13%, and an attack using a wordlist with rules ran
+  2.1-3.2x as fast
 - Increased the speed of the optimized kernels of hash-mode 7500 (Kerberos 5, etype 23, AS-REQ
   Pre-Auth) by testing the first two bytes of the timestamp one at a time without computing the
   preceding keystream. On an RTX 4090, the benchmark gained 3% under CUDA and 6% under OpenCL
 - Increased the speed of the optimized "-a 0" and "-a 1" kernels of hash-mode 18200 (Kerberos 5,
-  etype 23, AS-REP) by 15% with rules on an RTX 4090, by rejecting candidates on the first bytes of
-  the reply as the "-a 3" kernel does. AMD GPUs keep the previous key schedule
+  etype 23, AS-REP) by 15% with rules on an RTX 4090. The gain comes from rejecting candidates on
+  the first bytes of the reply, as the "-a 3" kernel does. AMD GPUs keep the previous key schedule
 - Increased the speed of the Kerberos 5 DES hash-modes 38400, 38500 and 38600 by joining the
   password and salt directly and performing weak key lookups only for keys that could be weak. With
   rules, they run 1.2-1.4x as fast on a Radeon 780M under OpenCL. Mask attacks now also use bit
@@ -453,9 +488,11 @@ Results depend on the device, runtime and workload.
   for the candidate
 - Changed hash-mode 17040 (GPG (CAST5 (SHA-1($pass)))) to sort candidates by length, as the other
   GPG modes do
-- Removed hash-mode 40080, NTLM(NTLM_bin($pass)). The UTF-16LE form it gave the binary NT hash
-  follows no specification and no known use. -m 4000 with the hash recipe
+- Removed hash-mode 40080, NTLM(NTLM_bin($pass)). It applied UTF-16LE to the binary NT hash, a form
+  with no specification or known use. -m 4000 with the hash recipe
   "md4(zext16(md4_bin(utf16le(pass))))" computes the same hash
+- Removed the Intel CPU OpenCL exclusions of hash-modes 1500 and 19200, which now run on that
+  runtime without "--force"
 
 ## Attack modes and rules
 
@@ -463,8 +500,8 @@ Results depend on the device, runtime and workload.
   distinct rules were found when the selected functions cannot produce the requested number. The
   "-g" option now also selects "N", so a given "--generate-rules-seed" produces different rules
   than in v8.0.0
-- Rules chained from several files now omit passthrough functions, making chains more likely to fit
-  within the 31 function limit and removing passthroughs from "--debug-mode" output
+- Rules chained from several files now omit passthrough functions. This makes chains more likely to
+  fit within the 31 function limit and removes passthroughs from "--debug-mode" output
 - Masks supplied on the command line are now validated at startup, before loading hashes and
   initializing devices. Undefined custom charsets, unknown placeholders and trailing "?" characters
   were previously reported only when the first mask round began
@@ -539,8 +576,8 @@ Results depend on the device, runtime and workload.
 
 ## Builds and packaging
 
-- Added a zip archive alongside the 7z archive in binary release packages, providing the format
-  winget uses to install portable applications
+- Added a zip archive alongside the 7z archive in binary release packages because winget uses zip to
+  install portable applications
 - Removed "tools/test_options.py", a development harness that tested every command line option. It
   was announced in the 8.0.0 release notes but was never part of the test suite run by CI
 
@@ -628,6 +665,9 @@ Results depend on the device, runtime and workload.
   realms of 512 characters, leaving no room in their buffers for the terminator
 - Fixed hash-modes 18200 and 35400 failing to crack AS-REP hashes whose encrypted part contains the
   application tag 0x7a, which some KDCs send
+- Fixed hash-modes 18200 and 35400 loading the AS-REP of another etype in the joined layout of
+  GetNPUsers, such as "$krb5asrep$3$user@realm:...", and running it as RC4, which can never crack
+  it. Hash-mode autodetection now offers only the DES hash-mode for such a line
 - Fixed TGS-REP tickets with an EncTicketPart of 128 or 129 bytes, or 256 to 258 bytes, failing to
   crack in hash-modes 13100, 19600, 19700, 35300 and 38500. The early check looked for the ticket
   flags one byte too far into the data
@@ -646,12 +686,29 @@ Results depend on the device, runtime and workload.
   data
 - Fixed hash-modes 11600 and 23800 losing a crack when a pause occurred just before the host check
   tested a candidate. The candidate was skipped while the run continued
+- Fixed hashes that share a salt but differ in another cost parameter, such as the second iteration
+  count of mode 23400 (Bitwarden) or the scrypt r and p of mode 8900, being treated as one, so that
+  only one of them could crack. Scrypt modes now refuse such a list with
+  "Mixed configuration detected"
+- Fixed "--show" and "--left" printing mode 23800 (RAR3-p (Compressed)) hashes with the pack data of
+  another hash, or with none, when two archive members share a salt
+- Fixed mode 40038 (Juniper/NetBSD sha1crypt) writing one or two wrong characters near the end of a
+  hash to the outfile, the potfile and "--show" when another hash shares its salt and iteration
+  count but ends in a different byte
+- Fixed "-m 5300" and "-m 5400" printing a hash line different from the one loaded when a field
+  length is not a multiple of four bytes
+- Changed the brain session id of "-m 5300" and "-m 5400", which follows the corrected hash line
+- Fixed modes 22000 (WPA-PBKDF2-PMKID+EAPOL) and 22001 (WPA-PMK-PMKID+EAPOL) testing only one of
+  several EAPOL records whose frames differ only after byte 256, or, for 802.11r FT records, only in
+  the mobility domain or key holder IDs. The record tested could be one that never cracks
 
 ## Attack modes and rules
 
 - Fixed "-a 7" applying "-j" to the wordlist instead of "-k"
 - Fixed the PCFG setting "mask" rejecting rulesets with letter runs longer than 64 characters, such
-  as the stock pcfg_cracker ruleset, which trains runs of up to 228 characters
+  as the stock pcfg_cracker ruleset, which trains runs of up to 228 characters. A "mask" session
+  saved by v8.0.0 over a ruleset with non-ASCII letters may resume at different candidates with
+  "--restore" when the mask admits bytes above 0x7e. Such sessions need to be restarted
 - Fixed PCFG candidates that hold hint words ignoring "pwmin", "pwmax" and the hash-mode's length
   limits. Such candidates were still generated and counted in the keyspace when outside these
   limits. A session saved by v8.0.0 may resume at different candidates with "--restore", so such
@@ -661,6 +718,18 @@ Results depend on the device, runtime and workload.
   the candidates of "~e?l", "~e?u", "~e?h" and "~e?H" on the host and GPU engines alike
 - Fixed the rule "~e?C" leaving a word unchanged in optimized kernels when it contains no character
   of the specified class
+- Fixed the host rule engine reading uninitialized memory when a rule containing "\xHH" lacked the
+  operand of its last function, such as "$\x41$". "-j" and "-k" accepted such rules and added
+  arbitrary bytes to candidates. These rules are now rejected
+- Fixed the rules "~s??Y", "~@??" and "~e??" leaving words unchanged on the GPU rule engines. The
+  host engine reads "??" as a literal "?", and the GPU engines now do the same
+- Fixed rule positions written as "\xHH", such as "D\x35", producing different candidates with "-r"
+  than with "-j"
+- Fixed the rule "3" switching the case of a different character with "-j" and "-k" than with "-r"
+  when the separator repeats. The host engine now switches the character directly after occurrence
+  N, as the GPU engines do
+- Fixed the rules "e", "E", "~e?C" and "3" leaving words of exactly 256 bytes unchanged in pure
+  kernels
 - Fixed "--generate-rules-func-max" values above 31 producing rules truncated to 31 functions.
   Values above 85 also allowed the rule generator to write past its buffer. Values above 31 are now
   rejected
@@ -670,11 +739,19 @@ Results depend on the device, runtime and workload.
   session no longer waits for the full batch before stopping
 - Fixed "--stdin-timeout-abort" failing to end sessions on Windows when stdin is a pipe that stays
   open without input
+- Fixed "--runtime" not ending an attack that reads candidates from stdin once the pipe had gone
+  quiet after its first 1000 reads, except on Windows. The run showed "Aborted (Runtime)" and kept
+  waiting until the producer wrote again or closed the pipe
+- Fixed hashcat not exiting after a "--limit" run that reads candidates from stdin had finished, for
+  as long as the pipe stayed open
 - Fixed "--debug-mode" writing stack memory to the debug file and crashing before the cracked hash
   reached the outfile when a hash was cracked using a rule line containing only spaces
 - Fixed PCFG and table attacks counting candidates skipped by "--skip" as completed work
 - Fixed PCFG and table attacks with "--limit" reporting Time.Estimated as 0 secs once one of several
   salts was cracked
+- Fixed PCFG and table attacks and the PRINCE feed sizing a "--limit" range by the average number of
+  candidates per base word over the whole keyspace. Progress could pass 100% with Time.Estimated
+  showing "Next Big Bang", or end Exhausted far short of 100%
 - Fixed "--increment-inverse" leaking two buffers at each increment step of every mask
 - Fixed "-a 1" with "--slow-candidates" and optimized kernels testing every word pair with its two
   words reversed when the second wordlist was larger
@@ -683,6 +760,10 @@ Results depend on the device, runtime and workload.
   being read
 - Fixed handling of the bypass key under "--slow-candidates", which could stay on the current
   wordlist or end the attack instead of advancing to the next wordlist
+- Fixed hybrid attacks with rules showing a later wordlist on the Guess.Base line and naming the
+  wrong wordlist in "--debug-mode 5". In those attacks, the bypass key ended the attack instead of
+  advancing to the next wordlist. "-a 1" with rules named its second wordlist on the Guess.Base line
+  and for every crack
 - Fixed "--limit" with piped candidates and several devices testing lines outside the requested
   range while leaving lines inside it untested
 - Fixed slow hash attacks losing cracks or reporting incorrect passwords when paused or stopped
@@ -699,6 +780,8 @@ Results depend on the device, runtime and workload.
   stop the run with an error
 - Fixed PCFG attacks with small rulesets failing with an out of memory error on every run after
   unit table cache corruption. The tables are now rebuilt and the cache file rewritten
+- Fixed 32-bit builds crashing on PCFG ruleset archives that decompress to more than 2 GiB, or that
+  hold a tar header declaring more data than the archive holds
 - Fixed "-a 3", "-a 6" and "-a 7" ordering candidates differently on Windows and macOS than on Linux
   when Markov statistics gave two characters equal counts. The same "--skip" and "--limit" values
   now select the same candidates on all platforms. Older Windows and macOS sessions resume using
@@ -726,6 +809,11 @@ Results depend on the device, runtime and workload.
 
 - Fixed some Intel GPU kernels running with only 8 threads per workgroup, which reduced NetNTLMv1
   and VeraCrypt performance by more than half on an Arc A770
+- Fixed hashcat moving the device memory of other processes to system memory while it measured free
+  memory on an Intel GPU with the xe driver. A second hashcat process or a run with "-I" reported
+  the whole card as free. Alongside an active session, both hashcat processes could stall until one
+  of them was stopped. Hashcat now reads the free memory from the xe driver on Linux 6.18, 6.17.4,
+  6.12.54 and later
 - Fixed all kernel builds failing when an AMD GPU's OpenCL compiler does not declare the amdgcn lane
   builtins, as with AMD's Windows OpenCL runtime on an integrated GPU
 - Fixed OpenCL kernel builds failing on Apple Silicon GPUs whose device name does not start with
@@ -775,17 +863,27 @@ Results depend on the device, runtime and workload.
   as soon as the attack starts
 - Fixed SIGTERM ending hashcat immediately without its final status. The signal now aborts the
   session, and hashcat exits with status 2
-- Removed the "COMPUTE" environment variable, which left "DISPLAY" unset instead of setting it. The
+- Fixed queues whose last mask was skipped for its length exiting with status -1 and keeping their
+  restore file. Such queues now exit with status 1 and remove the file, and "--keyspace" on them
+  exits with status 0
+- Fixed queues whose last item was bypassed, with the "b" key, "--bypass-threshold" or
+  "--bypass-eta", exiting with status 0, which stands for OK or cracked. They now exit with
+  status 1 and remove their restore file
+- Fixed a run exiting with status 0 after a checkpoint or finish request while a bypassed round was
+  stopping, although masks or wordlists remained. Such runs now exit with status 3 or 5
+- Fixed a bypass requested after the last hash was cracked keeping the restore file of the finished
+  session, or starting the next mask or wordlist of its queue
+- Removed the "COMPUTE" environment variable. It was meant to set "DISPLAY" but left it unset. The
   "DISPLAY" variable can be set directly
-- Fixed whitespace padding in OpenCL platform versions, such as that reported by Mesa's rusticl,
-  appearing in startup, "-I" and "--machine-readable" output
+- Fixed whitespace padding from OpenCL platform version strings appearing in startup, "-I" and
+  "--machine-readable" output. Mesa's rusticl reports versions with this padding
 - Fixed unsafe quoting in commands printed by "--restore" for fish when an argument or the stored
   directory contained a backslash, and for PowerShell when either contained "$" or a backtick
 - Fixed benchmark mode reporting only the speed of its last kernel launch. For mode 1000 on an RX
   7900 XTX, this was up to 7.6% low when the launch started a new chunk. The benchmark now pools
   all launches within 2% of the fastest, giving a figure slightly above a cracking session's speed
 - Fixed installed copies on Windows keeping user data beside "hashcat.exe", where an upgrade or
-  uninstall could remove it. Copies under Program Files, the per user Programs folder or winget's
+  uninstall could remove it. Copies under Program Files, the per-user Programs folder or winget's
   packages now use "%LOCALAPPDATA%\hashcat" and leave older files in place
 - Fixed hashcat launched through a symbolic link on Windows looking for bundled files beside the
   link rather than beside "hashcat.exe". Portable installs through winget add hashcat to PATH using
@@ -794,6 +892,12 @@ Results depend on the device, runtime and workload.
   exist. Previously, only the topmost missing folder in a nested path was created
 - Fixed a crash while parsing the command line if the option table could not be allocated. Hashcat
   now exits with code -1 after reporting "Insufficient memory available"
+- Fixed hashcat crashing at startup with an assimilation bridge that implements only one of the
+  optional hooks "st_update_hash()" and "st_update_pass()"
+- Fixed hashcat crashing in the self-test of mode 74000 with a Rust plugin that exports "ST_HASH"
+  but not "ST_PASS". Such a plugin is now refused at startup with a message that names it, unless
+  the self-test is disabled
+- Fixed hashcat waiting for input at startup when "-o" named a terminal, such as "/dev/tty"
 - Fixed hash files read with "--username" being mistaken for /etc/shadow when a hash contained seven
   colons, as in "-m 28200" (Exodus Desktop Wallet). Shadow lines must now also have numeric or empty
   ageing fields
@@ -805,7 +909,9 @@ Results depend on the device, runtime and workload.
 - Fixed "--progress-only" reporting a runtime for "-a 9" that was too long by a factor of the salt
   count, because it multiplied a time that already covered every salt by the number of salts
 - Fixed installed copies of hashcat crashing at startup for a user ID with no user database entry,
-  as under "docker run -u". Hashcat now falls back to "HOME" and stops with an error if it is unset
+  as can happen under "docker run -u". Hashcat now falls back to "HOME", also for an entry with an
+  empty home directory, and stops with an error only when a folder it needs is named by neither
+  "HOME" nor an option or XDG variable
 - Fixed hash-modes 13400 and 34301 not naming keepass2john as their extractor. Previously, only
   hash-mode 34300 named it, although it produces hashes for all three
 - Fixed "--skip" and "--limit" under "--stdout" ignoring "-S" and counting base words instead of the
@@ -818,6 +924,9 @@ Results depend on the device, runtime and workload.
   unavailable and exit with status -2
 - Fixed status output for "-a 3" with rules showing "Feed (mask)" instead of the mask and counting
   queues from "--increment" or mask files as a single entry
+- Fixed Time.Estimated on builds with a 32-bit time_t showing dates between 1901 and 1970 or wrapped
+  durations for estimates past January 2038, and "--bypass-eta" keeping items whose estimate
+  wrapped. Such builds now show "Next Century (> 100 years)" for estimates of 68 years or more
 
 ## Outfiles and restore files
 
@@ -832,6 +941,11 @@ Results depend on the device, runtime and workload.
   word that produced the crack, in the keyspace reported by "--keyspace"
 - Fixed failed restore file writes overwriting the previous restore file with an empty one, leaving
   the session impossible to restore. This could occur, for example, when the disk was full
+- Fixed restore file updates deleting the previous restore file before moving the new one into
+  place. A kill or a power loss between the two steps left no restore file for the session
+- Fixed a portable copy on Linux or macOS that was resumed with "--restore-position" from another
+  working directory switching to the potfile, sessions and kernel cache below the home directory.
+  Its cracks were then missing from the potfile beside the binary
 - Fixed "-O" with rules writing an incorrect password to the outfile and potfile for slow hashes
   with candidates longer than 31 bytes, such as "-m 400" with a 32 to 39 byte password
 - Fixed combinator and hybrid attacks truncating recovered passwords to 256 bytes, producing output
@@ -839,6 +953,19 @@ Results depend on the device, runtime and workload.
 - Fixed failures to open potfiles, outfiles and session logs for writing when they began with a
   byte order mark (BOM). Affected potfiles stopped hashcat at startup. Affected session logs
   received no further lines and leaked a file descriptor for each attempted line
+- Fixed cracks being lost when the potfile, outfile or debug file was an existing xz or zstd file,
+  or when the outfile or debug file was a gzip file. The cracks were shown but never written, and
+  "--show" did not list them. Hashcat now refuses such a file, and an xz or zstd session log, before
+  it starts cracking. Hashcat still appends to a gzip potfile
+- Fixed gzip potfiles on Windows keeping only the first crack of each run, and "--stdout -o"
+  stopping partway with "Could not write all candidates to the output stream." when it appended to a
+  gzip file. The lock hashcat held while writing also blocked the writes that zlib made through its
+  own handle. Hashcat now locks a single byte far beyond the end of the file, which still keeps
+  hashcat processes apart
+- Fixed a gzip potfile becoming unreadable when two hashcat processes appended to it at the same
+  time
+- Fixed cracks with a potfile line of 256 KiB or more never reaching a gzip potfile, such as mode
+  11600 (7-Zip) hashes with a large data field. "--show" did not list them
 - Fixed potfile and outfile entries retaining fields after the hash from passwd, shadow or pwdump
   lines. This affected hash-modes that keep a copy of the hash and runs using "--hash-copy". Such
   entries did not match the hash, so every run cracked it again and "--show" did not find it
@@ -847,9 +974,16 @@ Results depend on the device, runtime and workload.
 
 - Fixed the brain server retaining client slots for connections that never authenticated, which
   allowed 255 silent connections to fill the server and block legitimate clients
+- Fixed the brain server losing a client slot each time it could not start the thread for a new
+  connection, until it refused every new client with "Too many clients"
 - Fixed the brain server reading an attack's reservations without holding the attack's lock when
   a client attached to it. This could access freed memory while another client on the same attack
   reserved or committed work
+- Fixed the brain server reading and writing memory it had already freed when it was stopped while a
+  client was connected or still in the handshake. It now waits for its client threads before it
+  frees their tables
+- Fixed the "--brain-feed" and "--brain-server" exits leaking the hashcat context, and the brain
+  server leaking its tables when it stops or cannot list its dump folder
 - Fixed brain clients skipping the start of every mask after the first under "-a 3" or a hybrid
   attack with rules. The attack identity left out the mask, its charsets, the Markov options and the
   bits of "--skip" and "--limit" above 2^32, so runs differing only in these fields shared coverage
@@ -862,8 +996,11 @@ Results depend on the device, runtime and workload.
   continuing to show a disconnected link as sending or receiving
 - Fixed the Docker build failing under clang because the Dockerfile set "SOURCE_DATE_EPOCH" to an
   empty value instead of leaving it unset
-- Fixed the FPGA driver Makefile assuming every Linux distribution was Ubuntu, which blocked
-  dkms-install on Secure Boot hosts running other distributions and referenced the wrong signing key
+- Fixed the FPGA driver Makefile assuming every Linux distribution was Ubuntu. The assumption
+  blocked dkms-install on Secure Boot hosts running other distributions and made the Makefile
+  reference the wrong signing key
+- Fixed Rust bridge plugins that embedded the directory they were built in, which makepkg on Arch
+  reports as a reference to "$srcdir"
 
 
 * changes v7.1.2 -> v8.0.0

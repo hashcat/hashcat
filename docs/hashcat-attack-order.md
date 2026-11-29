@@ -1,12 +1,12 @@
 # Attack order
 
-Large hash lists today mostly contain salted hashes, usually with one hash per salt. The order in which hashcat pairs candidates with salts therefore determines how soon a salt is cracked. Once a salt is cracked, hashcat skips it for the rest of the run.
+Most large hash lists contain salted hashes, usually with one hash per salt. The order in which hashcat pairs candidates with salts therefore determines how soon a salt is cracked. Once a salt is cracked, hashcat skips it for the rest of the run.
 
 This document describes that order. It is the same for every attack and every hash-mode.
 
 ## Every uncracked salt sees a part before the next one
 
-Hashcat assigns each device a chunk of base words, such as wordlist lines. The device generates candidates from those base words using rules, a mask or a second wordlist, one amplifier part at a time.
+Hashcat assigns each device a chunk of base words, such as wordlist lines. The device generates candidates one amplifier part at a time, using rules, a mask or a second wordlist.
 
 Hashcat prepares each part once and tests it against every uncracked salt before it prepares the next part. Cracked salts are skipped from then on.
 

@@ -1,6 +1,6 @@
 # FPGA Setup
 
-hashcat can offload supported slow hashes to an FPGA through the Assimilation Bridge. When host setup is incomplete, the bridge reports the problem and refers to the relevant section of this guide. Follow the preparation steps in order for the selected board.
+Hashcat can offload supported slow hashes to an FPGA through the Assimilation Bridge. When host setup is incomplete, the bridge reports the problem and refers to the relevant section of this guide. Follow the preparation steps in order for the selected board.
 
 FPGA support is available **only on Linux**. The bridge compiles on other platforms but reports `FPGA bridge: this build has no FPGA transport (Linux only)` there.
 
@@ -10,17 +10,17 @@ The driver procedure targets **Debian-based distributions** such as Debian, Ubun
 
 ## Quick start
 
-1. Install a backend that generates the candidates. A CPU OpenCL runtime is enough, see [A standard compute device is still required](#a-standard-compute-device-is-still-required).
+1. Install a backend that generates the candidates. A CPU OpenCL runtime is enough. See [A standard compute device is still required](#a-standard-compute-device-is-still-required).
 2. Find your board in the table under [Why board-specific setup is required](#why-board-specific-setup-is-required) and open its section under [Per-board setup](#per-board-setup). That section lists every step the board needs, in order.
-3. Download the bitstream for your board and check it against `manifest.json`, see [Get the bitstream](#2-get-the-bitstream).
-4. You program a ZC706, YPCB or Enigma X1 yourself, then reboot and build the kernel driver. hashcat programs the Alveo U50, the ZTEX boards and the Arty Z7 itself once the file is installed.
+3. Download the bitstream for your board and check it against `manifest.json`. See [Get the bitstream](#2-get-the-bitstream).
+4. You program a ZC706, YPCB or Enigma X1 yourself, then reboot and build the kernel driver. Hashcat programs the Alveo U50, the ZTEX boards and the Arty Z7 itself once the file is installed.
 5. Run mode 75000, for example `hashcat -m 75000 hashes.txt wordlist.txt`.
 
 The rest of this guide explains each step in detail. [Troubleshooting](#troubleshooting) covers the failures the bridge reports.
 
 ## A standard compute device is still required
 
-The FPGA computes hashes but does not generate candidates. hashcat generates each candidate on a standard backend device before sending it to the FPGA. A system without an OpenCL, CUDA, or HIP platform therefore cannot run an FPGA-backed mode. After detecting the board, such a system reports:
+The FPGA computes hashes but does not generate candidates. Hashcat generates each candidate on a standard backend device before sending it to the FPGA. A system without an OpenCL, CUDA, or HIP platform therefore cannot run an FPGA-backed mode. After detecting the board, such a system reports:
 
 ```
 Initialized bridges
@@ -68,7 +68,7 @@ An FPGA must be configured with a **bitstream** before its hardware interface ex
 
 You program three of these boards yourself, and hashcat identifies the design already running on each FPGA. Programming removes and recreates the PCIe endpoint, so the host has to **reboot** before it can use the device. Those three also need a locally built **kernel driver**, signed with a trusted key when Secure Boot is enabled.
 
-hashcat uploads the design to the other four boards itself. The Alveo is programmed at every start that uses it. A ZTEX board or an Arty that an earlier run left running the design is reused, so only the first start after a power cycle uploads to it. An Arty bitstream built before its shell reported an identity is the exception and is programmed at every start that uses the board. A board that `-d` leaves out is listed but not driven: hashcat reads its identity and leaves it free for another hashcat run. An Arty that is left out is not programmed when it already runs a design of this build's ABI, but a blank Arty, or one running another design, is programmed during discovery whether or not `-d` selects it, because hashcat cannot identify it otherwise. The bitstream must be installed before the bridge can initialise. The configuration is volatile, so a power cycle clears it. The ZTEX boards and Arty need no kernel driver. The Alveo requires XRT's kernel drivers. Programming these boards does not require a reboot.
+Hashcat uploads the design to the other four boards itself. The Alveo is programmed at every start that uses it. A ZTEX board or an Arty that an earlier run left running the design is reused, so only the first start after a power cycle uploads to it. An Arty bitstream built before its shell reported an identity is the exception and is programmed at every start that uses the board. A board that `-d` leaves out is listed but not driven: hashcat reads its identity and leaves it free for another hashcat run. An Arty that is left out is not programmed when it already runs a design of this build's ABI, but a blank Arty, or one running another design, is programmed during discovery whether or not `-d` selects it, because hashcat cannot identify it otherwise. The bitstream must be installed before the bridge can initialise. The configuration is volatile, so a power cycle clears it. The ZTEX boards and Arty need no kernel driver. The Alveo requires XRT's kernel drivers. Programming these boards does not require a reboot.
 
 The Arty Z7 uses USB for programming and Ethernet for candidate traffic. Its section explains both connections.
 
@@ -78,7 +78,7 @@ The bridge distinguishes these failure modes and directs the user to the applica
 
 The ZC706, YPCB-00338-1P1 and Enigma X1 require a **Gen2 x1 link and a 1 MB memory window**. The following sections explain the host requirements for these three boards.
 
-**The Alveo U50 has different host requirements.** Its PCIe endpoint belongs to AMD's Alveo shell, which controls the link width, BARs and DMA engine. hashcat supplies the kernel inside the shell. The U50 is a Gen3 x16 card with a much larger memory footprint. It requires Above 4G Decoding and cannot run on an x1 riser. Follow AMD's host requirements for this board.
+**The Alveo U50 has different host requirements.** Its PCIe endpoint belongs to AMD's Alveo shell, which controls the link width, BARs and DMA engine. Hashcat supplies the kernel inside the shell. The U50 is a Gen3 x16 card with a much larger memory footprint. It requires Above 4G Decoding and cannot run on an x1 riser. Follow AMD's host requirements for this board.
 
 ### Link width
 
@@ -95,9 +95,9 @@ lspci -d 10ee: -vv | grep -E 'LnkCap|LnkSta'
 **x1 risers work and are the expected setup for a multi-card host.** A mining mainboard with many x1 slots and USB riser cables is how these cards are usually run. Two things a riser has to get right:
 
 - **The 100 MHz reference clock.** It is a differential pair carried through the cable, and a cheap riser degrades it. A bad refclk gives a link that never trains, which looks exactly like a dead card. Swapping the riser is the fastest way to distinguish a faulty riser from a dead card.
-- **Slot power.** A riser feeds the slot from its own SATA or Molex connector. A large part under load draws more than the 25 W an x1 finger is specified for, so the riser and its supply have to be sized for the board, not for a GPU that has its own power connectors.
+- **Slot power.** A riser feeds the slot from its own SATA or Molex connector. A large FPGA under load draws more than the 25 W an x1 finger is specified for, so the riser and its supply have to be sized for the board, not for a GPU that has its own power connectors.
 
-The width is a build choice, not a wire format. The `PCIE_LANES` build variable rebuilds the YPCB or the ZC706 wider, see [Building bitstreams from source](#building-bitstreams-from-source). No host needs that today.
+The width is a build choice, not a wire format. The `PCIE_LANES` build variable rebuilds the YPCB or the ZC706 with a wider link. See [Building bitstreams from source](#building-bitstreams-from-source). No host needs that today.
 
 ### Memory window, and what breaks when it runs out
 
@@ -178,7 +178,7 @@ That design is lost at power off, so use it to confirm the card works and then w
 
 **If DONE never asserts, check the cable first.** The failure mode to watch for is a transfer that finishes cleanly, reports no CRC error or ID error, and leaves the device unconfigured with `Done 0`. Reading the status register shows `EOS 0` and `STARTUP State 0`, which indicates that the configuration data arrived but the startup sequence never ran.
 
-That looks exactly like a bitstream problem and is not one. A marginal JTAG cable passes an IDCODE scan, which is a few dozen bits, and still corrupts a stream of eighteen megabytes. Reseat the cable, check the flying leads if it is home made, and lower the clock:
+That looks like a bitstream problem, but it is not one. A marginal JTAG cable passes an IDCODE scan, which is a few dozen bits, and still corrupts a stream of eighteen megabytes. Reseat the cable, check the flying leads if it is home made, and lower the clock:
 
 ```
 openFPGALoader -c ft232 --freq 1000000 bcrypt-ypcb.bit
@@ -186,7 +186,7 @@ openFPGALoader -c ft232 --freq 1000000 bcrypt-ypcb.bit
 
 The same fault stops a flash write earlier and more loudly, because openFPGALoader loads a small bridge design into the fabric to reach the flash pins. A bad cable makes that bridge fail to configure, and the write then ends with `No BPI flash detected (ID: 0x0000)` without touching the flash at all.
 
-If the card is missing from `lspci` after a cold boot but was there after a warm reboot, the fabric is configured, see [The card is missing and looks dead](#the-card-is-missing-and-looks-dead).
+If the card is missing from `lspci` after a cold boot but was there after a warm reboot, the fabric is configured. See [The card is missing and looks dead](#the-card-is-missing-and-looks-dead).
 
 ## Enigma X1
 
@@ -202,7 +202,7 @@ If hashcat does not report the card, it may still be running its PCILeech firmwa
 
 ## Alveo U50
 
-`xcu50`, PCIe Gen3 x16. **hashcat programs this board at each run.**
+`xcu50`, PCIe Gen3 x16. **Hashcat programs this board at each run.**
 
 XRT loads the `.xclbin` when hashcat starts, so this board requires neither JTAG programming nor a reboot.
 
@@ -211,7 +211,7 @@ This card's PCIe endpoint is AMD's Alveo shell, not anything in this tree, so th
 1. Install **XRT** and its `xocl` and `xclmgmt` drivers from Xilinx, see [Installing XRT](#installing-xrt) below.
 2. Get `bcrypt-u50.xclbin` and put it where hashcat looks, see [Get the bitstream](#2-get-the-bitstream).
 
-hashcat searches the standard XRT installation paths and honors `XILINX_XRT` for a custom location. **Do not add the XRT library directory to `LD_LIBRARY_PATH`**: XRT supplies copies of several system libraries that can shadow the host versions and disrupt unrelated programs.
+Hashcat searches the standard XRT installation paths and honors `XILINX_XRT` for a custom location. **Do not add the XRT library directory to `LD_LIBRARY_PATH`**: XRT supplies copies of several system libraries that can shadow the host versions and disrupt unrelated programs.
 
 ### Installing XRT
 
@@ -235,7 +235,7 @@ The other boards use the LitePCIe driver in `src/fpga/driver/`, which is include
 
 ## ZTEX 1.15y
 
-Four Spartan-6 FPGAs on one USB board. **hashcat programs this board when it is not already running the design.**
+Four Spartan-6 FPGAs on one USB board. **Hashcat programs this board when it is not already running the design.**
 
 Both files are redistributed unchanged from John the Ripper because the available toolchain does not support Spartan-6 devices. See `deps/ztex-bitstreams/README.md`.
 
@@ -248,7 +248,7 @@ No kernel driver or reboot is required. If the board stops responding, see [If t
 
 The ZTEX USB-FPGA Module 1.15y contains four Spartan-6 FPGAs connected over USB. The PCIe instructions for JTAG, kernel drivers, and rebooting do not apply. Setup consists of two steps.
 
-The volatile FPGAs lose their configuration at power-off. hashcat uploads the design at the first start after a power cycle, so the required files must remain in one of its search paths.
+The volatile FPGAs lose their configuration at power-off. Hashcat uploads the design at the first start after a power cycle, so the required files must remain in one of its search paths.
 
 #### 1. Grant device access
 
@@ -275,7 +275,7 @@ The rule matches only the vendor ID because hashcat's upload changes both the pr
 hashcat -b -m 75000
 ```
 
-When the files are absent, hashcat names each missing file, lists the directories it searched and points to this section.
+When the files are absent, hashcat names each missing file, lists the directories it searched, and points to this section.
 
 The path depends on whether hashcat runs from a build tree or an installed prefix:
 
@@ -302,7 +302,7 @@ unxz *.xz
 
 `inouttraffic.ihx` contains microcontroller firmware. File `ztex115y_bcrypt.bit` contains the FPGA design. Both files are required. The firmware is shared across algorithms, while the bitstream is algorithm-specific.
 
-A board whose microcontroller holds no firmware at all appears as `04b4:8613`, the identity every blank Cypress FX2 shares, including logic analysers. hashcat does not upload into such a device on its own. It prints a warning naming the device instead, and `HCFPGA_ZTEX_WAKE=1` tells it to load `inouttraffic.ihx` into it.
+A board whose microcontroller holds no firmware at all appears as `04b4:8613`, the identity every blank Cypress FX2 shares, including logic analysers. Hashcat does not upload into such a device on its own. It prints a warning naming the device instead, and `HCFPGA_ZTEX_WAKE=1` tells it to load `inouttraffic.ihx` into it.
 
 Before decompression, verify each file against the SHA-256 digest in `https://hashcat.net/bitstreams/v8/manifest.json`.
 
@@ -314,7 +314,7 @@ These two files are not ours. They are prebuilt images from John the Ripper, red
 hashcat -b -m 75000
 ```
 
-The board appears as one unit because its four FPGAs share one USB endpoint pair and operate as a single device. hashcat reports all four die temperatures.
+The board appears as one unit because its four FPGAs share a USB endpoint pair and operate as a single device. Hashcat reports all four die temperatures.
 
 #### Slowing the board down
 
@@ -332,7 +332,7 @@ The microcontroller accepts a multiplier/divider pair rather than a frequency. R
 
 Only lower frequencies are accepted. A 160 MHz test reduced throughput to 65% and left the board unresponsive until a physical power cycle, so hashcat rejects requests above the design frequency.
 
-**The canary check is enabled by default.** hashcat adds candidates with known digests to the batch and verifies what the board returns for them. That detects silent miscomputation, which would otherwise be indistinguishable from a password absent from the candidate list. A ZTEX carries eight canaries and the other boards carry one per core. The first launch of a run carries them, and after that one launch for every 128 rounds of work, where a round is one candidate on every core. The check costs under 1 percent of throughput.
+**The canary check is enabled by default.** Hashcat adds candidates with known digests to the batch and verifies what the board returns for them. That detects silent miscomputation, which would otherwise be indistinguishable from a password absent from the candidate list. A ZTEX carries eight canaries and the other boards carry one per core. The first launch of a run carries them, and after that one launch for every 128 rounds of work, where a round is one candidate on every core. The check costs under 1 percent of throughput.
 
 `HCFPGA_CANARIES` changes the count for a board under suspicion, and a count of 0 switches the check off. A value that does not fit in the batch is ignored and the default stands.
 
@@ -344,7 +344,7 @@ A ZTEX board interrupted during transfer may continue answering vendor requests 
 
 ## ZTEX 2.13
 
-`xc7a35t` and later, connected through a Cypress FX2 over USB 2.0. **hashcat programs this board when it is not already running the design.**
+`xc7a35t` and later, connected through a Cypress FX2 over USB 2.0. **Hashcat programs this board when it is not already running the design.**
 
 The board uses its factory ZTEX microcontroller firmware, so no replacement firmware is required. Its volatile FPGA is unconfigured at power-on, so hashcat uploads the bitstream over USB before it identifies the design.
 
@@ -372,15 +372,15 @@ No kernel driver or reboot is required. Step 5, [Device permissions](#5-device-p
 
 ## Arty Z7-20
 
-`xc7z020` on a Digilent Arty Z7-20. **hashcat programs this board when either its fabric design or processor application differs from the required version.** It loads both the fabric and a bare metal application for the ARM cores.
+`xc7z020` on a Digilent Arty Z7-20. **Hashcat programs this board when either its fabric design or processor application differs from the required version.** It loads both the fabric and a bare metal application for the ARM cores.
 
 Its Ethernet connection requires a different setup from the other boards.
 
 Every other supported board gives the fabric a link of its own. The three PCIe cards and the Alveo have a bus, and the ZTEX 2.13 has a USB controller wired to PL pins. An Arty Z7 has neither. Its only high bandwidth connection is an Ethernet PHY, and the board wires that to the PS through MIO 16..27 with MDIO on MIO 52..53. Those are processor pins. The fabric cannot reach the wire.
 
-So the link runs through the processor. hashcat loads a small application into the Zynq's on-chip memory, and that application feeds the bcrypt array and carries the Ethernet connection. The USB cable is used to get both pieces in, and after that the candidates travel over the network.
+So the link runs through the processor. Hashcat loads a small application into the Zynq's on-chip memory, and that application feeds the bcrypt array and carries the Ethernet connection. The USB cable is used to get both pieces in, and after that the candidates travel over the network.
 
-Both images are volatile. hashcat uploads them at the first run after a power cycle, and again whenever the board runs a different design or application. To check, it reads the shell's identity registers over JTAG and asks the running application for a checksum of its image. This procedure uses no SD card and does not write QSPI flash. The ZTEX boards are volatile in the same way. The 2.13 takes one file. The 1.15y takes two: a bitstream and the microcontroller firmware. That makes it the closer parallel to this board.
+Both images are volatile. Hashcat uploads them at the first run after a power cycle, and again whenever the board runs a different design or application. To check, it reads the shell's identity registers over JTAG and asks the running application for a checksum of its image. This procedure uses no SD card and does not write QSPI flash. The ZTEX boards are volatile in the same way. The 2.13 takes one file. The 1.15y takes two: a bitstream and the microcontroller firmware. That makes it the closer parallel to this board.
 
 ### 1. Set the boot mode jumper to JTAG
 
@@ -390,7 +390,7 @@ With the jumper in this position, the on-chip boot ROM stops and waits. This let
 
 ### 2. Grant the current account access to the board
 
-The Arty Z7's USB interface is an FTDI FT2232H, which the kernel claims as a serial port. hashcat takes the JTAG channel away from that driver when it opens the board, but it still needs permission to open it at all:
+The Arty Z7's USB interface is an FTDI FT2232H, which the kernel claims as a serial port. Hashcat takes the JTAG channel away from that driver when it opens the board, but it still needs permission to open it at all:
 
 ```
 sudo cp extra/fpga/99-digilent.rules /etc/udev/rules.d/
@@ -401,27 +401,27 @@ sudo usermod -aG plugdev $USER
 
 Group membership takes effect at the next login. Log out and back in, then confirm that `id -nG` lists `plugdev`.
 
-**If more than one Digilent adapter is attached, hashcat opens each one by its serial number.** Several Digilent products share a USB product ID, and some tools pick the first one they find, which on a bench with two boards is a coin toss. hashcat reads every adapter's serial from sysfs and opens the board by that serial, so all of them are used. Each board also gets its own network address, see [Connect Ethernet](#4-connect-ethernet). Each board is then named by its serial in the `Assimilation Bridge` block at startup and in the status display, so a per-board line names the board it belongs to.
+**If more than one Digilent adapter is attached, hashcat opens each one by its serial number.** Several Digilent products share a USB product ID, and some tools pick the first one they find, which on a bench with two boards is a coin toss. Hashcat reads every adapter's serial from sysfs and opens the board by that serial, so all of them are used. Each board also gets its own network address. See [Connect Ethernet](#4-connect-ethernet). Each board is then named by its serial in the `Assimilation Bridge` block at startup and in the status display, so a per-board line names the board it belongs to.
 
 ### 3. Get the bitstream
 
-hashcat uploads two things to this board, the **PL** side and the **PS** side, and only one of them is a download.
+Hashcat uploads two images to this board, one for the **PL** side and one for the **PS** side. Only one is a separate download.
 
 **The PL side is `bcrypt-artyz7.bin`**, the main bitstream that runs on the FPGA. Fetch it the same way as any other board, see [Get the bitstream](#2-get-the-bitstream).
 
-**This is a raw image, not a `.bit` file.** The manually programmed boards use `.bit` files because their programming tool expects that container. hashcat uploads the Arty Z7 image directly, so it uses the raw form without the container header.
+**This is a raw image, not a `.bit` file.** The manually programmed boards use `.bit` files because their programming tool expects that container. Hashcat uploads the Arty Z7 image directly, so it uses the raw form without the container header.
 
 **The PS side is not a download at all.** It is a small proxy application that runs on the ARM core and moves candidates between the Ethernet port and the fabric over AXI, and hashcat carries it inside its own binary.
 
-The proxy and host transport implement the same wire protocol and must change together. The build embeds the application from `src/fpga/bcrypt/ps_app/` in `src/bridges/fpga/artyz7_ps_app.h`, so it requires no separate installation or update. Rebuilding it needs only a bare metal ARM cross compiler, packaged as `gcc-arm-none-eabi`, and no Vivado. The fabric bitstream remains a separate file and should be checked against the current manifest before use.
+The proxy and host transport implement the same wire protocol and must change together. The build embeds the application from `src/fpga/bcrypt/ps_app/` in `src/bridges/fpga/artyz7_ps_app.h`, so it requires no separate installation or update. Rebuilding it needs only a bare-metal ARM cross compiler, packaged as `gcc-arm-none-eabi`, and no Vivado. The fabric bitstream remains a separate file and should be checked against the current manifest before use.
 
 ### 4. Connect Ethernet
 
 Attach the board's RJ45 to the same network as the host. Gigabit is negotiated automatically.
 
-The board has no DHCP client. hashcat chooses each board's address itself and hands it to the board when it programs it, together with a hardware address of its own. The protocol uses UDP port 31344.
+The board has no DHCP client. Hashcat chooses each board's address itself and hands it to the board when it programs it, together with a hardware address of its own. The protocol uses UDP port 31344.
 
-Every datagram on this link is encrypted and authenticated with ChaCha20-Poly1305. hashcat chooses a new key for each session and writes it to the board over its USB cable, so the key never crosses the network. The board ignores any datagram without a valid tag and answers only the host whose requests authenticate. Another host on the network can still delay a batch by flooding the port, but it cannot read the candidates or the results, and it cannot change what the board computes.
+Every datagram on this link is encrypted and authenticated with ChaCha20-Poly1305. Hashcat chooses a new key for each session and writes it to the board over its USB cable, so the key never crosses the network. The board ignores any datagram without a valid tag and answers only the host whose requests authenticate. Another host on the network can still delay a batch by flooding the port, but it cannot read the candidates or the results, and it cannot change what the board computes.
 
 The boards are numbered in order of their serial. The first one answers at `192.168.224.138`, and each further board at the next address: `192.168.224.139`, `192.168.224.140` and so on. A board keeps its address from run to run as long as the set of boards stays the same. The address is shown after `Eth:` in the `Assimilation Bridge` block at startup.
 
@@ -443,9 +443,9 @@ No kernel driver and no reboot is required. Step 5, [Device permissions](#5-devi
 
 ### Cooling
 
-**This board has no heatsink on the Zynq, it gets hot, and on a long run it will stop.**
+**This board has no heatsink on the Zynq. It gets hot and will stop during a long run.**
 
-Measured on a bench in free air, a full 68 core array at 90.909 MHz reaches 79 C within a couple of minutes and keeps climbing past 80. hashcat sets an 80 C abort for this board, so a sustained attack ends itself:
+Measured on a bench in free air, a full 68 core array at 90.909 MHz reaches 79 C within a couple of minutes and keeps climbing past 80. Hashcat sets an 80 C abort for this board, so a sustained attack ends itself:
 
 ```
 Temperature limit on Bridge unit #4 reached, aborting
@@ -479,7 +479,7 @@ This numbered procedure covers the three manually programmed boards. The table l
 
 **The four boards programmed by hashcat use their own setup procedures.** They require no JTAG cable, kernel driver, manual bitstream load or reboot. Steps 1, 3 and 4 below apply only to the manually programmed PCIe cards.
 
-**The Enigma X1 is much slower than the rest.** This mass produced low profile PCILeech DMA card has about a tenth the capacity of a ZC706. It is a good way to try FPGA support on hardware you already own, and it is not a board to build a cracking rig around.
+**The Enigma X1 is much slower than the rest.** This mass-produced, low-profile PCILeech DMA card has about a tenth the capacity of a ZC706. It is a good way to try FPGA support on hardware you already own, and it is not a board to build a cracking rig around.
 
 Install [openFPGALoader](https://github.com/trabucayre/openFPGALoader) for JTAG programming. Vivado is **not** required unless building bitstreams from source.
 
@@ -564,7 +564,7 @@ Confirm access with `openFPGALoader --scan-usb`, which should identify the probe
 
 ## 2. Get the bitstream
 
-hashcat does **not** download bitstreams automatically. When a file is missing, the bridge reports the board, required file, installation directory, and relevant section of this guide. Use the commands below to download the files.
+Hashcat does **not** download bitstreams automatically. When a file is missing, the bridge reports the board, required file, installation directory, and relevant section of this guide. Use the commands below to download the files.
 
 Bitstreams are published at `https://hashcat.net/bitstreams/`. Each set's `manifest.json` records the SHA-256 digest of every file. Files use XZ/LZMA compression and are named by algorithm and board:
 
@@ -602,9 +602,9 @@ ABI 2 changed what the host sends. It used to be a fixed 128 bytes carrying a ke
 
 ABI 3 changed what the board sends back. Each core now carries a small bitmap of the hashes it is looking for, so a candidate that cannot be a crack is dropped at the core and never crosses the wire. A batch of thirty five thousand candidates against one hash sends back a few hundred result frames instead of a megabyte of results. That means a batch no longer ends when a byte count is reached, so the board announces the end of one instead, and a design that does not send that announcement would leave hashcat waiting.
 
-The board still does not decide. The bitmap only rejects candidates. hashcat compares the remaining candidates exactly on the host. The answer is the same with far less traffic.
+The board still does not make the final match decision. The bitmap only rejects candidates. Hashcat compares the remaining candidates exactly on the host. The answer is the same with far less traffic.
 
-ABI 4 changed the shape of what the host sends. A candidate record is eight bytes plus the password rounded up to a whole word, so a batch of mixed length passwords ends part way through a DMA beat. The DMA moves whole beats, so the last record of such a batch never arrived, the board never saw the batch end, and hashcat restarted it until it gave up on the card. A mask attack hid it completely, because uniform passwords make uniform records and the total lands on a beat by luck, so it showed up as wordlists failing where masks worked.
+ABI 4 changed the shape of what the host sends. A candidate record is eight bytes plus the password rounded up to a whole word, so a batch of mixed-length passwords ends partway through a DMA beat. The DMA moves whole beats, so the last record of such a batch never arrived, the board never saw the batch end, and hashcat restarted it until it gave up on the card. A mask attack hid it completely, because uniform passwords make uniform records and the total lands on a beat by luck, so it showed up as wordlists failing where masks worked.
 
 The host now pads the batch up to a whole beat, and the board skips the padding. An ABI 3 design does not skip it. It reads the first padding word as a record header and stays out of step from then on. That is why this needed a new wire version rather than a quiet fix.
 
@@ -614,7 +614,7 @@ Sets 6, 7 and 8 retain ABI 4, so a set 5 design can still be compatible. Use set
 FPGA bridge: Alveo U50 (PCIe xrt0) has a bitstream this build does not speak and will not be used.
 ```
 
-Download the file for your board from the current published set and program it again. hashcat includes the correct set directory in the `curl` command it prints when a file is missing. Verify the file against the manifest, particularly for boards that cannot report their ABI.
+Download the file for your board from the current published set and program it again. Hashcat includes the correct set directory in the `curl` command it prints when a file is missing. Verify the file against the manifest, particularly for boards that cannot report their ABI.
 
 Check it against the manifest before you program a card, then unpack:
 
@@ -636,7 +636,7 @@ Using hashcat's profile directory for all bitstreams is nevertheless convenient 
 
 Use the search paths printed by hashcat. A build tree normally uses `./fpga/` beside the binary. An installed Linux build normally uses `~/.local/share/hashcat/fpga/`, or the corresponding `$XDG_DATA_HOME` path. See [Get the two files](#2-get-the-two-files).
 
-Verify files against `manifest.json` before programming. hashcat does not verify the original bitstream file. The ZTEX 1.15y does not report a wire ABI. An Arty bitstream built before its shell reported an identity exposes only a magic value and core count, so hashcat cannot confirm the ABI of such a file. A current Arty shell reports its ABI, algorithm, clock and build, and hashcat programs the board again when they do not match.
+Verify files against `manifest.json` before programming. Hashcat does not verify the original bitstream file. The ZTEX 1.15y does not report a wire ABI. An Arty bitstream built before its shell reported an identity exposes only a magic value and core count, so hashcat cannot confirm the ABI of such a file. A current Arty shell reports its ABI, algorithm, clock and build, and hashcat programs the board again when they do not match.
 
 ## 3. Program the FPGA, then reboot
 
@@ -678,7 +678,7 @@ A JTAG-loaded design is lost at power-off. After validating the bitstream, use t
 extra/fpga/zc706-sdboot/make_bootbin.py bcrypt-zc706.bit BOOT.BIN
 ```
 
-On an installed hashcat the same directory is under the shared folder, normally `/usr/local/share/hashcat/extra/fpga/zc706-sdboot/`.
+In an installed hashcat build, the same directory is under the shared folder, normally `/usr/local/share/hashcat/extra/fpga/zc706-sdboot/`.
 
 The image records the source filename. Packaging identical content under different names therefore produces different, but valid, `BOOT.BIN` files. Compare images only when built from identically named inputs.
 
@@ -713,7 +713,7 @@ Observe the following constraints:
 
 The driver combines the unmodified LitePCIe 2026.08 source in `deps/litepcie-2026.08/` with five patches from `src/fpga/driver/patches/`. The patches add one-shot DMA mode, fix an interrupt-acknowledgment race, disable an unsafe probe-time reset, raise `DMA_BUFFER_SIZE` from 8192 to 32768 so that a batch can be four times as big, and refuse raw register writes outside the algorithm block. They are applied in a build directory, so the vendored source is left unchanged.
 
-The DMA buffer patch is required. hashcat checks the driver's buffer size and count and refuses a device if either differs from the expected geometry.
+The DMA buffer patch is required. Hashcat checks the driver's buffer size and count and refuses a device if either differs from the expected geometry.
 
 The binary release does not include the driver source. Run this step from a checkout of the hashcat source that matches the version of your hashcat binary.
 
@@ -798,7 +798,7 @@ Every published design that uses this driver generates the same CSR register map
 
 The other four boards do not use this driver at all. The Alveo U50 goes through XRT, the two ZTEX boards over USB, and the Arty Z7 over Ethernet.
 
-**The driver build does not select a board.** Command `make -C src/fpga headers` takes no `BOARD` argument. It checks that every board's register map agrees before installing one shared map and names any board that differs. This check also covers boards added later.
+**The driver build does not select a board.** The command `make -C src/fpga headers` takes no `BOARD` argument. It checks that every board's register map agrees before installing one shared map and names any board that differs. This check also covers boards added later.
 
 A clean checkout already includes the map, so the installation procedure requires no preparatory header generation. Use `make -C src/fpga headers` to refresh the stored map after building a custom design. Published bitstreams do not require this step.
 
@@ -815,9 +815,9 @@ make -C src/fpga headers ALGO=<algo>       # refresh the map, and check the boar
 sudo make -C src/fpga/driver dkms-install  # rebuild and reload against it
 ```
 
-Running those two is harmless whether or not anything moved, so when in doubt, run them.
+Running both commands is harmless whether or not anything moved, so run them when in doubt.
 
-hashcat detects map mismatches when it can, and the host tools refuse to compile against incompatible headers.
+Hashcat detects map mismatches when it can, and the host tools refuse to compile against incompatible headers.
 
 **Cards can share one driver when their CSR register maps agree.** A LiteX build writes each board's `csr.h` under `src/fpga/<algo>/software/kernel/<board>/`, and `make -C src/fpga check-headers` compares their `#define` values. A different register map requires a separate driver build and cannot share the active module.
 
@@ -873,7 +873,7 @@ Assimilation Bridge
   ...
 ```
 
-Grouping reduces host-memory use. hashcat compiles the candidate-generation OpenCL program once per backend device, consuming approximately 190 MB per instance. A grouped unit pays this cost once instead of once per physical board.
+Grouping reduces host-memory use. Hashcat compiles the candidate-generation OpenCL program once per backend device, consuming approximately 190 MB per instance. A grouped unit pays this cost once instead of once per physical board.
 
 Temperature fields and fault diagnostics reference the number shown for each board. In a grouped unit it is the unit number times 100 plus the board's place in the unit. The ID is the hardware serial number when the board has one.
 
@@ -947,7 +947,7 @@ Healthy output identifies the design and reports plausible rails, approximately 
 
 ## A card identifies correctly but returns no results
 
-This failure has been observed on an Enigma X1: enumeration, identity, core count, clock, status, and voltage registers are all correct, but the datapath returns no results. hashcat retries the card and eventually removes it from the run.
+This failure has been observed on an Enigma X1: enumeration, identity, core count, clock, status, and voltage registers are all correct, but the datapath returns no results. Hashcat retries the card and eventually removes it from the run.
 
 The register path used for identification is separate from the DMA datapath. Valid register values therefore do not prove that candidate and result traffic is moving.
 
@@ -994,7 +994,7 @@ The Enigma X1 cannot use the cold-boot ordering described below because slot pow
 
 ## The card is missing and looks dead
 
-The host must see an endpoint answer during POST. When none does, the root port is hidden from the operating system as well, so `lspci` shows neither the card nor the bridge it should sit behind, and a PCIe rescan recovers neither. That looks exactly like a dead board and usually is not one.
+The host must see an endpoint answer during POST. When none does, the root port is hidden from the operating system as well, so `lspci` shows neither the card nor the bridge it should sit behind, and a PCIe rescan recovers neither. The board looks dead, but usually is not.
 
 **Check whether the FPGA configured successfully:**
 
@@ -1035,7 +1035,7 @@ The published LitePCIe bitstreams are built with LiteX, LitePCIe and LiteX-Board
 make -C src/fpga bcrypt CORES=240
 ```
 
-`BOARD` selects the target card, and each board carries the core count, clock and array shape that its published bitstream was built and validated with. So naming the board is enough to rebuild what is published, and `CORES` and `CLK` only need giving when deliberately building something else. `make -C src/fpga releases` lists all supported combinations.
+`BOARD` selects the target card, and each board carries the core count, clock and array shape that its published bitstream was built and validated with. So naming the board is enough to rebuild what is published, and `CORES` and `CLK` need to be specified only when deliberately building something else. `make -C src/fpga releases` lists all supported combinations.
 
 ```
 make -C src/fpga bcrypt BOARD=ypcb                    # 760 cores @ 115 MHz, two per core, as published

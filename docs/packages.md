@@ -19,7 +19,7 @@ A development package should include the public plugin headers and the unversion
 
 ### Compression libraries ###
 
-hashcat no longer bundles zlib or the LZMA SDK. It loads the system zlib, liblzma and libzstd by name at run time, and starts without them, reporting a missing library only when something needs one. This makes them optional runtime dependencies rather than link-time dependencies, although two features require them in practice: the compressed `hashcat.hcstat2` table needs liblzma, so every mask attack and `--benchmark` does, and mode 11600 needs liblzma or zlib depending on the archive. See [hashcat-compression-libraries.md](hashcat-compression-libraries.md).
+Hashcat no longer bundles zlib or the LZMA SDK. It loads the system zlib, liblzma and libzstd by name at run time, and starts without them, reporting a missing library only when something needs one. This makes them optional runtime dependencies rather than link-time dependencies. Two features still require them in practice. The compressed `hashcat.hcstat2` table needs liblzma, so every mask attack and `--benchmark` does. Mode 11600 needs liblzma or zlib, depending on the archive. See [hashcat-compression-libraries.md](hashcat-compression-libraries.md).
 
 ### What `make install` places where ###
 
@@ -29,9 +29,9 @@ Installed builds no longer write to `$HOME/.hashcat`. Potfiles and sessions go t
 
 ### Installing on Windows ###
 
-The Windows release is a portable archive that runs from wherever it is unpacked, and an unpacked copy keeps its potfile, sessions and kernel cache beside `hashcat.exe`. A copy under Program Files, the per user Programs folder (`%LOCALAPPDATA%\Programs`) or winget's packages folder (`%LOCALAPPDATA%\Microsoft\WinGet\Packages`) counts as installed. It keeps that data in `%LOCALAPPDATA%\hashcat` instead, with the sessions and the cache below it, because an upgrade or an uninstall would remove it together with the program folder. A potfile, a restore file or a kernel cache found beside `hashcat.exe` of an installed copy is reported and left where it is.
+The Windows release is a portable archive that runs from wherever it is unpacked, and an unpacked copy keeps its potfile, sessions and kernel cache beside `hashcat.exe`. A copy under Program Files, the per-user Programs folder (`%LOCALAPPDATA%\Programs`) or winget's packages folder (`%LOCALAPPDATA%\Microsoft\WinGet\Packages`) counts as installed. It keeps that data in `%LOCALAPPDATA%\hashcat` instead, with the sessions and the cache below it, because an upgrade or an uninstall would remove it together with the program folder. If an installed copy has a potfile, restore file or kernel cache beside `hashcat.exe`, hashcat reports it and leaves it there.
 
-`--profile-dir` names a folder of your own to use in place of `%LOCALAPPDATA%\hashcat`, for an installed or an unpacked copy. On Linux and macOS it replaces the XDG profile directory, and the cache goes to the XDG cache directory. That holds for an unpacked copy too, which without the option keeps its cache beside the binary. `--potfile-path`, `--restore-file-path` and `--cache-path` still take precedence for what they name.
+`--profile-dir` names a folder of your own to use in place of `%LOCALAPPDATA%\hashcat`, for an installed or an unpacked copy. On Linux and macOS it replaces the XDG profile directory, and the cache goes to the XDG cache directory. The same applies to an unpacked copy, which otherwise keeps its cache beside the binary. `--potfile-path`, `--restore-file-path` and `--cache-path` still take precedence for the locations they specify.
 
 ### Packaging guidance ###
 

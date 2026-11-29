@@ -16,7 +16,7 @@ Apple          none, macOS carries Metal and OpenCL itself
 
 ## Two packages, not one, on NVIDIA and AMD
 
-hashcat compiles its kernels while it runs, and on NVIDIA and AMD the compiler is not in the driver.
+Hashcat compiles its kernels while it runs, and on NVIDIA and AMD, the compiler is not in the driver.
 
 ```
 backend   runtime library                          compiler library              same package?
@@ -29,7 +29,7 @@ Metal     Metal.framework                          inside the framework         
 
 A machine with the NVIDIA driver and no CUDA Toolkit has no CUDA backend. The same card still works through OpenCL, which is slower, and hardware monitoring is unaffected. The same is true of an AMD machine with the graphics driver and no HIP.
 
-For package maintainers, the CUDA and HIP compiler libraries are runtime dependencies of their respective backends, not of hashcat itself. hashcat runs without either backend as long as an OpenCL runtime is available.
+For package maintainers, the CUDA and HIP compiler libraries are runtime dependencies of their respective backends, not of hashcat itself. Hashcat runs without either backend as long as an OpenCL runtime is available.
 
 ## Minimum versions
 
@@ -54,13 +54,13 @@ The CUDA and HIP minimums are set by what a current distribution can install rat
 
 Every number in that table is defined once, in `include/requirements.h`, and used from there by the runtime checks and by the headers that set the API level the build targets. Changing a floor means changing that file and this page together.
 
-PoCL stays at 5.0 for a second reason beyond what 24.04 ships. No PoCL release has been good for hashcat, because of the compilers it has been built against, so asking for a newer one would refuse installs without making anything work better.
+PoCL stays at 5.0 for a second reason beyond what 24.04 ships. No PoCL release has been good for hashcat, because of the compilers used to build it, so asking for a newer one would refuse installs without making anything work better.
 
 ## Runtimes with no enforced minimum
 
-hashcat checks no version for Intel's Graphics Compute Runtime, for Mesa's rusticl, or for any runtime it does not recognise. hashcat uses them on a best-effort basis. If one misbehaves, check its version manually because hashcat cannot evaluate it.
+Hashcat checks no version for Intel's Graphics Compute Runtime, for Mesa's rusticl, or for any runtime it does not recognise. Hashcat uses them on a best-effort basis. If one misbehaves, check its version manually because hashcat cannot evaluate it.
 
-A version string hashcat cannot parse is not treated as an old driver. hashcat reports the unrecognized version once and uses the device anyway.
+A version string hashcat cannot parse is not treated as an old driver. Hashcat reports the unrecognized version once and uses the device anyway.
 
 ## Hard capability checks
 
@@ -81,7 +81,7 @@ Option `--backend-info` is diagnostic. It suppresses some per-device driver and 
 
 ## The Python and Rust plugins
 
-Two optional hash modes use a language runtime. hashcat runs without them, and their toolchains are not required to build or run the rest of the program.
+Two optional hash modes use a language runtime. Hashcat runs without them, and their toolchains are not required to build or run the rest of the program.
 
 ```
 mode     needs                          minimum   why that number
@@ -90,8 +90,8 @@ mode     needs                          minimum   why that number
 74000    Rust                           1.85      the crates are edition 2024
 ```
 
-Mode 73000 needs its interpreter only at run time, and only on PATH: it starts `python3` as a separate
-program rather than loading a library, so there is nothing to install to build it.
+Mode 73000 needs its interpreter only at run time. By default, it finds `python3` on PATH and starts
+it as a separate program rather than loading a library, so there is nothing to install to build it.
 
 The normal PCFG (`-a 4`) and table (`-a 5`) feeds are written in C and need no language runtime. The optional `rust_random` sample feed used through `-a 8` needs the same Rust toolchain as mode 74000. Mode 70000 is also a C assimilation bridge and adds no separate runtime requirement.
 
@@ -111,7 +111,7 @@ Intel GPU     sysfs            none             not applicable
 Apple         not applicable   not applicable   IOKit
 ```
 
-NVML is supplied by the NVIDIA driver, so package maintainers should treat libnvidia-ml as an optional runtime dependency. On AMD under Linux, no additional package is required because the readings come from sysfs.
+NVML is supplied by the NVIDIA driver, so package maintainers should treat libnvidia-ml as an optional runtime dependency. For AMD devices on Linux, no additional package is required because the readings come from sysfs.
 
 What is reported can include temperature, fan speed, power, utilisation, core and memory clocks and bus width. On an NVIDIA card there is also a warning when heat or a power brake slows the card. That information comes from NVML and therefore works wherever NVML does.
 

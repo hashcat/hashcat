@@ -2,7 +2,7 @@
 
 ## Overview
 
-hashcat normally runs hash kernels through its CUDA, HIP, OpenCL and Metal backends. An assimilation bridge lets a hash-mode module replace or supplement part of that pipeline with a shared-library plugin. The plugin can run reference CPU code, an embedded language runtime, remote hardware, or another compute system that does not fit the normal backend interface.
+Hashcat normally runs hash kernels through its CUDA, HIP, OpenCL and Metal backends. An assimilation bridge lets a hash-mode module replace or supplement part of that pipeline with a shared-library plugin. The plugin can run reference CPU code, an embedded language runtime, remote hardware, or another compute system that does not fit the normal backend interface.
 
 Bridges are optional and selected by the hash-mode module. Modes that do not declare one continue to use the normal backend path.
 
@@ -21,7 +21,7 @@ These bridges execute Python or Rust code on the host. They do not translate it 
 - Mode `70100` keeps PBKDF2 on the normal backend and runs the memory-intensive scrypt `smix()` stage through the scrypt-jane bridge.
 - Mode `70200` demonstrates yescrypt in scrypt-emulation mode through a CPU bridge.
 
-Mode 70100 shows the hybrid design: a normal backend and a bridge can own different stages of one hash computation. The same interface supports other accelerators: mode 75000 runs bcrypt on FPGA boards through it, see [hashcat-fpga-setup.md](hashcat-fpga-setup.md).
+Mode 70100 shows the hybrid design: a normal backend and a bridge can own different stages of one hash computation. The same interface supports other accelerators. Mode 75000 runs bcrypt on FPGA boards through a bridge. See [hashcat-fpga-setup.md](hashcat-fpga-setup.md).
 
 ## Other possible uses
 
