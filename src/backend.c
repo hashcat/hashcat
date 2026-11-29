@@ -782,6 +782,7 @@ static const hc_dev_kern_t kern_run_all[] =
   HC_DEV_KERN_AUX4,
   HC_DEV_KERN_AUX5,
   HC_DEV_KERN_AUX6,
+  HC_DEV_KERN_AUX7,
   HC_DEV_KERN_1R,
   HC_DEV_KERN_2R,
   HC_DEV_KERN_3R,
@@ -817,18 +818,21 @@ static hc_dev_kern_t kern_run_to_slot (const int kern_run)
     case KERN_RUN_AUX4:   return HC_DEV_KERN_AUX4;
     case KERN_RUN_AUX5:   return HC_DEV_KERN_AUX5;
     case KERN_RUN_AUX6:   return HC_DEV_KERN_AUX6;
+    case KERN_RUN_AUX7:   return HC_DEV_KERN_AUX7;
   }
 
   return HC_DEV_KERN_CNT;
 }
 
 // The auxiliary kernels in slot order, so the kernel setup and the association run walk them rather
-// than repeat a block per slot. Adding a slot is 7 lines: one entry here, one in the switch above,
-// one in aux_kern_run_selftest in selftest.c, and in types.h one each in kern_run_t, hc_dev_kern_t,
-// the KERN_BIT_ defines and AUX_KERNEL_CNT.
+// than repeat a block per slot. Adding a slot is eight lines: one entry here, one in the switch
+// above, one in kern_run_all above that, one in aux_kern_run_selftest in selftest.c, and in types.h
+// one each in kern_run_t, hc_dev_kern_t, the KERN_BIT_ defines and AUX_KERNEL_CNT.
 //
-// Only the 4 in types.h are checked for you. Raising AUX_KERNEL_CNT without extending both tables
-// compiles without a diagnostic and leaves the new slot reading kern_run 0.
+// Only the four in types.h are checked for you. Raising AUX_KERNEL_CNT without extending both
+// aux_kern_run tables compiles without a diagnostic and leaves the new slot reading kern_run 0. A
+// slot missing from kern_run_all compiles too, and its private memory is left out of the device
+// memory estimate.
 
 static const int aux_kern_run[AUX_KERNEL_CNT] =
 {
@@ -838,6 +842,7 @@ static const int aux_kern_run[AUX_KERNEL_CNT] =
   KERN_RUN_AUX4,
   KERN_RUN_AUX5,
   KERN_RUN_AUX6,
+  KERN_RUN_AUX7,
 };
 
 static void **kernel_params_mp_with_id (hc_device_param_t *device_param, const int kern_run)

@@ -466,6 +466,7 @@ typedef enum kern_run
   KERN_RUN_AUX4   = 7004,
   KERN_RUN_AUX5   = 7005,
   KERN_RUN_AUX6   = 7006,
+  KERN_RUN_AUX7   = 7007,
 
 } kern_run_t;
 
@@ -519,6 +520,7 @@ typedef enum hc_dev_kern
   HC_DEV_KERN_AUX4,
   HC_DEV_KERN_AUX5,
   HC_DEV_KERN_AUX6,
+  HC_DEV_KERN_AUX7,
   HC_DEV_KERN_1R,
   HC_DEV_KERN_2R,
   HC_DEV_KERN_3R,
@@ -564,12 +566,13 @@ typedef enum hc_dev_kern
 #define KERN_BIT_AUX4           (1ULL << HC_DEV_KERN_AUX4)
 #define KERN_BIT_AUX5           (1ULL << HC_DEV_KERN_AUX5)
 #define KERN_BIT_AUX6           (1ULL << HC_DEV_KERN_AUX6)
+#define KERN_BIT_AUX7           (1ULL << HC_DEV_KERN_AUX7)
 
 // How many auxiliary slots exist, so the setup and the run walk them instead of naming each one.
-// Adding a slot is an entry in hc_dev_kern_t, one in kern_run_t, a KERN_BIT_ define, a line in the
-// aux_kern_run tables in backend.c and selftest.c, and this count.
+// Adding a slot is an entry in hc_dev_kern_t, one in kern_run_t, a KERN_BIT_ define, this count,
+// and the four lines in backend.c and selftest.c that the comment above aux_kern_run names.
 
-#define AUX_KERNEL_CNT 6
+#define AUX_KERNEL_CNT 7
 
 // The programs a device builds. The hashing kernels come out of the main one, the utility kernels
 // out of the shared one, and the mask processor and the amplifier each have their own. A program is

@@ -48,7 +48,8 @@ static const u64   KERN_BITS      = KERN_BIT_AUX1
                                   | KERN_BIT_AUX3
                                   | KERN_BIT_AUX4
                                   | KERN_BIT_AUX5
-                                  | KERN_BIT_AUX6;
+                                  | KERN_BIT_AUX6
+                                  | KERN_BIT_AUX7;
 static const u32   SALT_TYPE      = SALT_TYPE_EMBEDDED;
 static const char *ST_PASS        = "88f43854ae7b1624fc2ab7724859e795130f4843c7535729e819cf92f39535dc";
 static const char *ST_HASH        = "WPA*01*5ce7ebe97a1bbfeb2822ae627b726d5b*27462da350ac*accd10fb464e*686173686361742d6573736964***";
@@ -594,7 +595,14 @@ static u32 module_deep_comp_kernel (MAYBE_UNUSED const hashes_t *hashes, MAYBE_U
   }
   else if (wpa->type == 4)
   {
-    return KERN_RUN_AUX6;
+    if (wpa->keyver == 2)
+    {
+      return KERN_RUN_AUX7;
+    }
+    else if (wpa->keyver == 3)
+    {
+      return KERN_RUN_AUX6;
+    }
   }
 
   return 0;
@@ -659,9 +667,18 @@ static bool module_potfile_custom_check (MAYBE_UNUSED const hashconfig_t *hashco
   }
   else if (wpa_db->type == 4)
   {
-    if (wpa_db->keyver != 3) return false;
-
-    m22001_aux = m22001_aux6;
+    if (wpa_db->keyver == 2)
+    {
+      m22001_aux = m22001_aux7;
+    }
+    else if (wpa_db->keyver == 3)
+    {
+      m22001_aux = m22001_aux6;
+    }
+    else
+    {
+      return false;
+    }
   }
   else
   {
@@ -1219,9 +1236,11 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
     if ((wpa->keyver != 1) && (wpa->keyver != 2) && (wpa->keyver != 3)) return (PARSER_SALT_VALUE);
 
-    // 802.11r defines the FT key hierarchy over AES-CMAC only
+    // 802.11r takes the FT MIC with AES-CMAC. Some clients answer an M1 of key version 2 with an
+    // HMAC-SHA1 MIC instead, keyed from the same FT hierarchy. Key version 1 is refused, because a
+    // TKIP PTK of 512 bits would change the KCK and no capture shows which length such a client uses.
 
-    if ((type == 4) && (wpa->keyver != 3)) return (PARSER_SALT_VALUE);
+    if ((type == 4) && (wpa->keyver == 1)) return (PARSER_SALT_VALUE);
 
     // pke
 
@@ -1490,6 +1509,34 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
     for (int i = 0; i < 16; i++) block[i] = wpa->eapol[i + 48];
 
     md5_transform (block + 0, block + 4, block + 8, block + 12, hash);
+
+    // A frame is kept up to WPA_EAPOL_LEN_MAX bytes, and of two frames that share their first 256
+    // bytes and a MIC only one can be the frame the MIC was taken over. The rest of a longer frame
+    // therefore goes in as well.
+
+    for (u32 pos = 64; (pos * 4) < wpa->eapol_len; pos += 16)
+    {
+      for (u32 i = 0; i < 16; i++) block[i] = wpa->eapol[pos + i];
+
+      md5_transform (block + 0, block + 4, block + 8, block + 12, hash);
+    }
+
+    // An FT record derives its PTK through the mobility domain and both key holder IDs as well, so
+    // two records that differ only there are two hashes.
+
+    if (type == 4)
+    {
+      u32 ft[32];
+
+      memset (ft, 0, sizeof (ft));
+
+      memcpy (ft, wpa->pke_r0, sizeof (wpa->pke_r0));
+
+      md5_transform (ft +  0, ft +  4, ft +  8, ft + 12, hash);
+      md5_transform (ft + 16, ft + 20, ft + 24, ft + 28, hash);
+
+      md5_transform (wpa->pke_r1 + 0, wpa->pke_r1 + 4, wpa->pke_r1 + 8, wpa->pke_r1 + 12, hash);
+    }
 
     for (int i = 0; i <  2; i++) block[0 + i] = wpa->mac_ap[i];
     for (int i = 0; i <  2; i++) block[2 + i] = wpa->mac_ap[i];

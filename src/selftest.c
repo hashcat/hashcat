@@ -24,6 +24,7 @@ static const int aux_kern_run_selftest[AUX_KERNEL_CNT] =
   KERN_RUN_AUX4,
   KERN_RUN_AUX5,
   KERN_RUN_AUX6,
+  KERN_RUN_AUX7,
 };
 
 static int selftest_init (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, u32 *highest_pw_len)

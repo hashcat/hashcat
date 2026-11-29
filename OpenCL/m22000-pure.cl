@@ -1706,3 +1706,252 @@ KERNEL_FQ KERNEL_FA void m22000_aux6 (KERN_ATTR_TMPS_ESALT (wpa_pbkdf2_tmp_t, wp
     }
   }
 }
+
+KERNEL_FQ KERNEL_FA void m22000_aux7 (KERN_ATTR_TMPS_ESALT (wpa_pbkdf2_tmp_t, wpa_t))
+{
+  const u64 gid = get_global_id (0);
+
+  if (gid >= GID_CNT) return;
+
+  const u32 digest_pos = LOOP_POS;
+
+  const u32 digest_cur = DIGESTS_OFFSET_HOST + digest_pos;
+
+  GLOBAL_AS const wpa_t *wpa = &esalt_bufs[digest_cur];
+
+  // this can occur on -a 9 because we are ignoring module_deep_comp_kernel()
+  if ((wpa->type != 4) || (wpa->keyver != 2)) return;
+
+  // An FT EAPOL record of key version 2. The PTK comes from the same key hierarchy as in aux6,
+  // and only the MIC is HMAC-SHA1 instead of AES-CMAC.
+
+  // step 1: compute PMK-R0 = KDF-384(PMK, COUNTER || "FT-R0" || ESSIDlength || ESSID || MDID || R0KH-IDlength || R0KH-ID || MAC-CLIENT || SIZE(384)) [0:31]
+
+  u32 out0[4];
+  u32 out1[4];
+
+  out0[0] = tmps[gid].out[0];
+  out0[1] = tmps[gid].out[1];
+  out0[2] = tmps[gid].out[2];
+  out0[3] = tmps[gid].out[3];
+  out1[0] = tmps[gid].out[4];
+  out1[1] = tmps[gid].out[5];
+  out1[2] = tmps[gid].out[6];
+  out1[3] = tmps[gid].out[7];
+
+  u32 pke[32];
+
+  pke[ 0] = wpa->pke_r0[ 0];
+  pke[ 1] = wpa->pke_r0[ 1];
+  pke[ 2] = wpa->pke_r0[ 2];
+  pke[ 3] = wpa->pke_r0[ 3];
+  pke[ 4] = wpa->pke_r0[ 4];
+  pke[ 5] = wpa->pke_r0[ 5];
+  pke[ 6] = wpa->pke_r0[ 6];
+  pke[ 7] = wpa->pke_r0[ 7];
+  pke[ 8] = wpa->pke_r0[ 8];
+  pke[ 9] = wpa->pke_r0[ 9];
+  pke[10] = wpa->pke_r0[10];
+  pke[11] = wpa->pke_r0[11];
+  pke[12] = wpa->pke_r0[12];
+  pke[13] = wpa->pke_r0[13];
+  pke[14] = wpa->pke_r0[14];
+  pke[15] = wpa->pke_r0[15];
+  pke[16] = wpa->pke_r0[16];
+  pke[17] = wpa->pke_r0[17];
+  pke[18] = wpa->pke_r0[18];
+  pke[19] = wpa->pke_r0[19];
+  pke[20] = wpa->pke_r0[20];
+  pke[21] = wpa->pke_r0[21];
+  pke[22] = wpa->pke_r0[22];
+  pke[23] = wpa->pke_r0[23];
+  pke[24] = wpa->pke_r0[24];
+
+  u32 z[4];
+
+  z[0] = 0;
+  z[1] = 0;
+  z[2] = 0;
+  z[3] = 0;
+
+  sha256_hmac_ctx_t ctx1;
+
+  sha256_hmac_init_64 (&ctx1, out0, out1, z, z);
+
+  // 19 = 2(ctr+pad) + 5("FT-R0") + 1(ESSIDlen) + 2(MDID) + 1(R0KHIDlen) + 6(STA-MAC) + 2(size)
+  sha256_hmac_update (&ctx1, pke, 19 + wpa->essid_len + wpa->r0khid_len);
+
+  sha256_hmac_final (&ctx1);
+
+  // step 2: compute PMK-R1 = KDF-256(PMK-R0, COUNTER || "FT-R1" || R1KH-ID || MAC-CLIENT || SIZE(256))
+
+  out0[0] = ctx1.opad.h[0];
+  out0[1] = ctx1.opad.h[1];
+  out0[2] = ctx1.opad.h[2];
+  out0[3] = ctx1.opad.h[3];
+  out1[0] = ctx1.opad.h[4];
+  out1[1] = ctx1.opad.h[5];
+  out1[2] = ctx1.opad.h[6];
+  out1[3] = ctx1.opad.h[7];
+
+  pke[ 0] = wpa->pke_r1[ 0];
+  pke[ 1] = wpa->pke_r1[ 1];
+  pke[ 2] = wpa->pke_r1[ 2];
+  pke[ 3] = wpa->pke_r1[ 3];
+  pke[ 4] = wpa->pke_r1[ 4];
+  pke[ 5] = wpa->pke_r1[ 5];
+  pke[ 6] = wpa->pke_r1[ 6];
+  pke[ 7] = wpa->pke_r1[ 7];
+  pke[ 8] = wpa->pke_r1[ 8];
+  pke[ 9] = wpa->pke_r1[ 9];
+  pke[10] = wpa->pke_r1[10];
+  pke[11] = wpa->pke_r1[11];
+  pke[12] = wpa->pke_r1[12];
+  pke[13] = wpa->pke_r1[13];
+  pke[14] = wpa->pke_r1[14];
+  pke[15] = wpa->pke_r1[15];
+
+  z[0] = 0;
+  z[1] = 0;
+  z[2] = 0;
+  z[3] = 0;
+
+  sha256_hmac_init_64 (&ctx1, out0, out1, z, z);
+
+  // 15 = 2(ctr+pad) + 5("FT-R1") + 0(r1khid, variable) + 6(STA-MAC) + 2(size)
+  sha256_hmac_update (&ctx1, pke, 15 + wpa->r1khid_len);
+
+  sha256_hmac_final (&ctx1);
+
+  // step 3: compute PTK = KDF-384(PMK-R1, COUNTER || "FT-PTK" || NONCE-CLIENT || NONCE-AP || MAC-AP || MAC-CLIENT || SIZE(384))
+
+  out0[0] = ctx1.opad.h[0];
+  out0[1] = ctx1.opad.h[1];
+  out0[2] = ctx1.opad.h[2];
+  out0[3] = ctx1.opad.h[3];
+  out1[0] = ctx1.opad.h[4];
+  out1[1] = ctx1.opad.h[5];
+  out1[2] = ctx1.opad.h[6];
+  out1[3] = ctx1.opad.h[7];
+
+  pke[ 0] = wpa->pke[ 0];
+  pke[ 1] = wpa->pke[ 1];
+  pke[ 2] = wpa->pke[ 2];
+  pke[ 3] = wpa->pke[ 3];
+  pke[ 4] = wpa->pke[ 4];
+  pke[ 5] = wpa->pke[ 5];
+  pke[ 6] = wpa->pke[ 6];
+  pke[ 7] = wpa->pke[ 7];
+  pke[ 8] = wpa->pke[ 8];
+  pke[ 9] = wpa->pke[ 9];
+  pke[10] = wpa->pke[10];
+  pke[11] = wpa->pke[11];
+  pke[12] = wpa->pke[12];
+  pke[13] = wpa->pke[13];
+  pke[14] = wpa->pke[14];
+  pke[15] = wpa->pke[15];
+  pke[16] = wpa->pke[16];
+  pke[17] = wpa->pke[17];
+  pke[18] = wpa->pke[18];
+  pke[19] = wpa->pke[19];
+  pke[20] = wpa->pke[20];
+  pke[21] = wpa->pke[21];
+  pke[22] = wpa->pke[22];
+  pke[23] = wpa->pke[23];
+  pke[24] = wpa->pke[24];
+  pke[25] = wpa->pke[25];
+  pke[26] = wpa->pke[26];
+  pke[27] = wpa->pke[27];
+  pke[28] = wpa->pke[28];
+  pke[29] = wpa->pke[29];
+  pke[30] = wpa->pke[30];
+  pke[31] = wpa->pke[31];
+
+  z[0] = 0;
+  z[1] = 0;
+  z[2] = 0;
+  z[3] = 0;
+
+  // fixing nonce due to driver bugs
+  const u32 to = pke[17];
+
+  u32 bo_loops = wpa->detected_le + wpa->detected_be;
+
+  bo_loops = (bo_loops == 0) ? 2 : bo_loops;
+
+  const u32 nonce_error_corrections = wpa->nonce_error_corrections;
+
+  for (u32 nonce_error_correction = 0; nonce_error_correction <= nonce_error_corrections; nonce_error_correction++)
+  {
+    for (u32 bo_pos = 0; bo_pos < bo_loops; bo_pos++)
+    {
+      u32 t = to;
+
+      if (bo_loops == 1)
+      {
+        if (wpa->detected_le == 1)
+        {
+          t -= nonce_error_corrections / 2;
+          t += nonce_error_correction;
+        }
+        else if (wpa->detected_be == 1)
+        {
+          t = hc_swap32_S (t);
+
+          t -= nonce_error_corrections / 2;
+          t += nonce_error_correction;
+
+          t = hc_swap32_S (t);
+        }
+      }
+      else
+      {
+        if (bo_pos == 0)
+        {
+          t -= nonce_error_corrections / 2;
+          t += nonce_error_correction;
+        }
+        else if (bo_pos == 1)
+        {
+          t = hc_swap32_S (t);
+
+          t -= nonce_error_corrections / 2;
+          t += nonce_error_correction;
+
+          t = hc_swap32_S (t);
+        }
+      }
+
+      pke[17] = t;
+
+      sha256_hmac_init_64 (&ctx1, out0, out1, z, z);
+
+      // 86 = 2(ctr+pad) + 6("FT-PTK") + 32(SNonce) + 32(ANonce) + 6(AP-MAC) + 6(STA-MAC) + 2(size)
+      sha256_hmac_update (&ctx1, pke, 86);
+
+      sha256_hmac_final (&ctx1);
+
+      // step 4: MIC = HMAC-SHA1(KCK, EAPOL). SHA-1 reads its key as big endian words, which is how
+      // SHA-256 leaves the PTK, so unlike the AES key in aux6 the KCK is not swapped.
+
+      sha1_hmac_ctx_t ctx2;
+
+      sha1_hmac_init_64 (&ctx2, ctx1.opad.h, z, z, z);
+
+      sha1_hmac_update_global (&ctx2, wpa->eapol, wpa->eapol_len);
+
+      sha1_hmac_final (&ctx2);
+
+      if ((ctx2.opad.h[0] == wpa->keymic[0])
+       && (ctx2.opad.h[1] == wpa->keymic[1])
+       && (ctx2.opad.h[2] == wpa->keymic[2])
+       && (ctx2.opad.h[3] == wpa->keymic[3]))
+      {
+        if (hc_atomic_inc (&hashes_shown[digest_cur]) == 0)
+        {
+          mark_hash (plains_buf, d_return_buf, SALT_POS_HOST, DIGESTS_CNT, digest_pos, digest_cur, gid, 0, 0, 0);
+        }
+      }
+    }
+  }
+}

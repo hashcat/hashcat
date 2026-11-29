@@ -24,8 +24,10 @@ from lib.test_helpers import random_number, random_bytes, runtime_iterations
 # Types 3 and 4 are the 802.11r Fast BSS Transition forms of the same two. They
 # carry three more fields, the mobility domain and the two key holder IDs, and the
 # PMK feeds the FT key hierarchy instead of the PTK directly. Type 3 holds a
-# PMK-R1-Name and type 4 an EAPOL MIC taken over an AES-CMAC key from that
-# hierarchy, so FT is defined for key version 3 only.
+# PMK-R1-Name and type 4 an EAPOL MIC keyed from that hierarchy. 802.11r takes
+# that MIC with AES-CMAC, which is key version 3. Some clients answer an M1 of
+# key version 2 with HMAC-SHA1 instead, keyed from the same PTK, so type 4 comes
+# in both versions.
 
 def module_test_properties():
   return {
@@ -163,13 +165,13 @@ def _ft_kdf_block(key, counter, label, context, size):
   return hmac.new(key, data, hashlib.sha256).digest()
 
 
-def _gen_ft_eapol(snonce):
+def _gen_ft_eapol(keyver, snonce):
   body = b""
 
   body += struct.pack("B", 2)   # key descriptor: RSN
 
   key_info = 0
-  key_info |= 3        # key version 3, AES-CMAC
+  key_info |= keyver   # key version 3 for AES-CMAC, 2 for HMAC-SHA1
   key_info |= 1 << 3   # pairwise key
   key_info |= 1 << 8   # key MIC present
 
@@ -181,7 +183,7 @@ def _gen_ft_eapol(snonce):
   body += b"\x00" * 16  # key IV
   body += b"\x00" * 8   # key RSC
   body += b"\x00" * 8   # key ID
-  body += b"\x00" * 16  # key MIC, zeroed for the CMAC
+  body += b"\x00" * 16  # key MIC, zeroed
 
   key_data = b""
   key_data += struct.pack("B", 48)     # RSN info tag
@@ -262,10 +264,12 @@ def _ft_generate_hash(word, type, macap, macsta, essid, anonce, eapol, mp,
     mp = "00"
 
   if eapol is None:
+    keyver      = random_number(2, 3)
     frame_nonce = random_bytes(32)
-    eapol       = _gen_ft_eapol(frame_nonce)
+    eapol       = _gen_ft_eapol(keyver, frame_nonce)
   else:
     eapol       = bytes.fromhex(eapol)
+    keyver      = struct.unpack(">H", eapol[5:7])[0] & 3
     frame_nonce = eapol[17:49]
 
   if anonce is None:
@@ -289,13 +293,16 @@ def _ft_generate_hash(word, type, macap, macsta, essid, anonce, eapol, mp,
 
   kck = ptk[:16]
 
-  # the stored frame carries a zeroed MIC field, which is what the CMAC is taken over
+  # the stored frame carries a zeroed MIC field, which is what the MIC is taken over
   eapol = eapol[:81] + b"\x00" * 16 + eapol[97:]
 
-  c = CMAC.new(kck, ciphermod=AES)
-  c.update(eapol)
+  if keyver == 2:
+    mic = hmac.new(kck, eapol, hashlib.sha1).digest()[:16]
+  else:
+    c = CMAC.new(kck, ciphermod=AES)
+    c.update(eapol)
 
-  mic = c.digest()[:16]
+    mic = c.digest()[:16]
 
   return "WPA*%02x*%s*%s*%s*%s*%s*%s*%s*%s*%s*%s" % (
     type, mic.hex(), macap, macsta, essid, field_nonce.hex(), eapol.hex(), mp,
