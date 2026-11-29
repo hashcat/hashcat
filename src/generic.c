@@ -459,6 +459,11 @@ static int generic_instance_init (hashcat_ctx_t *hashcat_ctx, generic_ctx_t *gen
   {
     HC_LOAD_FUNC_GENERIC (generic_ctx, global_dev_init, GENERIC_GLOBAL_DEV_INIT);
     HC_LOAD_FUNC_GENERIC (generic_ctx, thread_next_dev, GENERIC_THREAD_NEXT_DEV);
+
+    // Optional even here, and looked up by name like the 128-bit forms. A feed without it is counted at
+    // the mean cell.
+
+    generic_ctx->global_dev_cands = (GENERIC_GLOBAL_DEV_CANDS) hc_dlsym (generic_ctx->lib, "global_dev_cands");
   }
 
   // Whether this feed can answer the question --debug-mode asks. The option is checked for shape when

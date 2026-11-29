@@ -65,6 +65,18 @@ define RUST_SKIP_WARNING
 @echo ""
 endef
 
+# The build directory, rewritten to a dot wherever rustc would write it into a crate, for the reason
+# REPRO_TRY gives in src/Makefile. rustc writes the path of every source it is handed into the panic
+# locations it compiles in, and cargo hands it an absolute path for a crate outside the one it builds,
+# hashcat-sys among them. A packaged bridge or feed then names the directory it was built in, which
+# is what makepkg on Arch reports as a reference to $srcdir.
+#
+# cargo splits RUSTFLAGS on whitespace, so a build directory with a space in it would reach rustc as
+# two arguments and the build would fail. There the flag is left out, which is what cc_filter ends up
+# doing with -ffile-prefix-map on the C side.
+
+RUST_REPRO_FLAGS := $(if $(word 2,$(CURDIR)),,--remap-path-prefix=$(CURDIR)=.)
+
 # What cargo compiles into a crate: its manifest, lock file, build script and sources. Cargo tracks
 # these itself, but make only runs cargo when a prerequisite is newer than the library, so a rule
 # that builds a crate names them.

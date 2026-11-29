@@ -3930,6 +3930,8 @@ typedef u128 (*GENERIC_GLOBAL_KEYSPACE_U128) (generic_global_ctx_t *, generic_th
 typedef bool (*GENERIC_THREAD_SEEK_U128)     (generic_global_ctx_t *, generic_thread_ctx_t *, const u128);
 typedef int  (*GENERIC_GLOBAL_EXPLAIN_U128)  (generic_global_ctx_t *, const pcfg_cell_t *, const u32 *, const u8 *, const int, const u32, const u128, char *, const int);
 
+typedef u128 (*GENERIC_GLOBAL_DEV_CANDS)     (generic_global_ctx_t *, const u128);
+
 // What a live feed instance is for. A run can hold one of each, and that is what lets -a 1 be
 // expressed without a second reader: its amplifier is a wordlist too, so the number of amplifier
 // words is a feed's keyspace like any other.
@@ -4000,6 +4002,11 @@ typedef struct generic_ctx
   GENERIC_GLOBAL_DEV_INIT  global_dev_init;
   GENERIC_THREAD_NEXT_DEV  thread_next_dev;
   GENERIC_GLOBAL_EXPLAIN   global_explain;
+
+  // Optional even for a device engine feed, and NULL where the feed does not export it. See
+  // global_dev_cands () in feed.h.
+
+  GENERIC_GLOBAL_DEV_CANDS global_dev_cands;
 
   // The 128-bit forms of global_keyspace (), thread_seek () and global_explain (). A feed that exports
   // the first two has u128_enable set, is driven through these instead, and has no u64 forms loaded.

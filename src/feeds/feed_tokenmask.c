@@ -137,9 +137,14 @@ typedef struct tm_mask
   // ---- device engine, per mask ----
 
   // Every candidate is a finished word the card only hashes, because this mask's candidates are too
-  // long for the cell buffer or could be shorter than the hash mode's minimum.
+  // long for the cell buffer or could fall outside the pw-min to pw-max band.
 
   bool dev_hostonly;
+
+  // No candidate of this mask lands inside the pw-min to pw-max band, so each base word is refused with
+  // its whole cell rather than enumerated.
+
+  bool dev_reject;
 
   // The split: the first front_cnt positions are written into the base word on the host, the last
   // cell_cnt are the device cell. units is the product of the front radices, cell_rect the product of
@@ -1061,12 +1066,26 @@ static void tm_mask_cell (const tm_global_t *tg, tm_mask_t *m)
   }
 }
 
+// Whether a mask whose candidates are lo to hi bytes long can spell none inside the pw-min to pw-max
+// band, judged the way thread_next () judges a candidate.
+
+static bool tm_band_misses (const tm_global_t *tg, const u64 lo, const u64 hi)
+{
+  const u32 band_hi = ((tg->pwmax > 0) && (tg->pwmax < PW_MAX)) ? tg->pwmax : PW_MAX;
+
+  if (lo > (u64) band_hi)   return true;
+  if (hi < (u64) tg->pwmin) return true;
+
+  return false;
+}
+
 // Split one mask into the base word the host writes and the cell the card walks, using the candidate
 // buffer width and inner loop tm_dev_build () settled for the whole run. A mask whose candidates are
-// too long for the buffer, or could be shorter than the hash mode's minimum, cannot use the cell at
-// all: the card is given the base word and hashcat judges that against the mode's bounds before the
-// cell runs, so such a mask is enumerated in full on the host, each candidate a finished word the card
-// only hashes. Marks the cell charsets so the pool holds them.
+// too long for the buffer, or could fall partly outside the pw-min to pw-max band, cannot use the cell
+// at all: the card hashes every candidate a cell spells, and hashcat judges only the base word, against
+// the hash mode's bounds rather than the band. So such a mask is enumerated in full on the host, each
+// candidate a finished word the card only hashes, and thread_next_dev () skips the ones outside the
+// band. Marks the cell charsets so the pool holds them.
 
 static void tm_mask_split (tm_global_t *tg, tm_mask_t *m)
 {
@@ -1075,7 +1094,17 @@ static void tm_mask_split (tm_global_t *tg, tm_mask_t *m)
 
   tm_mask_minmax (tg, m, &min_cand, &max_cand);
 
-  m->dev_hostonly = ((max_cand > (u64) tg->maxbyte) || (min_cand < (u64) tg->pwmin));
+  // A mask with no candidate inside the band keeps its cell, and thread_next_dev () refuses each base
+  // word with the whole cell in it. Enumerated on the host it would cost one call for every candidate
+  // only to reject it.
+
+  m->dev_reject = tm_band_misses (tg, min_cand, max_cand);
+
+  const u32 hi_b = (tg->pwmax > 0) ? MIN (tg->pwmax, tg->maxbyte) : tg->maxbyte;
+
+  const bool off_cell = ((max_cand > (u64) hi_b) || (min_cand < (u64) tg->pwmin));
+
+  m->dev_hostonly = ((m->dev_reject == false) && (off_cell == true));
 
   if (m->dev_hostonly == true)
   {
@@ -1138,7 +1167,8 @@ static bool tm_dev_build (tm_global_t *tg, char *err_buf, const size_t err_size)
 
   // The candidate buffer width, from the widest candidate a mask that can use the cell makes. The two
   // the engine offers hold 63 and 127 bytes, and the narrower kernel is the faster of the two. A mask
-  // whose candidates pass the wider buffer runs host only and does not force it wider still.
+  // whose candidates pass the wider buffer runs host only and does not force it wider still, and nor
+  // does a mask the band refuses whole, since no candidate of it reaches the card.
 
   bool need_hi = false;
 
@@ -1148,6 +1178,8 @@ static bool tm_dev_build (tm_global_t *tg, char *err_buf, const size_t err_size)
     u64 hi = 0;
 
     tm_mask_minmax (tg, &tg->masks[mi], &lo, &hi);
+
+    if (tm_band_misses (tg, lo, hi) == true) continue;
 
     if ((hi > (u64) ((PCFG_DEV_MAXWORD_LO * 4) - 1)) && (hi <= (u64) ((PCFG_DEV_MAXWORD_HI * 4) - 1))) need_hi = true;
   }
@@ -1674,23 +1706,57 @@ bool global_dev_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, const u32 *
   avg[0]   = tg->dev_mean;
   front[0] = tg->dev_mean;
 
-  // The autotuner searches the accel with a cell the run really emits, so it is the first mask's that
-  // actually walks the pool. Where every mask is host only there is none, and the first mask's empty
-  // cell stands in.
+  // The autotuner searches the accel with a cell the run really emits, and it is the widest one a mask
+  // hands the card, where a host only mask's empty cell counts as one candidate. The backend trims the
+  // probe to the mean cell but never widens it. The first mask of an --increment run is its one
+  // position mask, and tuned on that cell every longer mask would run launches as many times longer as
+  // its cell is wider, 1296 times for ?1?1?1 over 36 tokens. A mask the band refuses whole never
+  // reaches the card, so it is passed over. Where every mask is refused, the first mask's cell stands in.
 
   probe[0] = tg->masks[0].cell_tmpl;
 
+  u32 probe_rect = 0;
+
   for (u32 mi = 0; mi < tg->mask_cnt; mi++)
   {
-    if (tg->masks[mi].dev_hostonly == false)
-    {
-      probe[0] = tg->masks[mi].cell_tmpl;
+    const tm_mask_t *m = &tg->masks[mi];
 
-      break;
-    }
+    if (m->dev_reject == true) continue;
+
+    if (m->cell_rect <= probe_rect) continue;
+
+    probe[0]   = m->cell_tmpl;
+    probe_rect = m->cell_rect;
   }
 
   return true;
+}
+
+// The candidates the first pos base words stand for. Every base word of one mask carries that mask's
+// whole cell, a refused one included, so it is the masks before pos in full and the base words of its
+// own mask at its cell. That is the sum fill_reject () and the launches book, and hashcat asks for it
+// so a --skip, a --limit, a seek or a restore point lands on the candidate count it names rather than
+// on the mean cell's guess at it.
+
+u128 global_dev_cands (generic_global_ctx_t *global_ctx, const u128 pos)
+{
+  const tm_global_t *tg = global_ctx->gbldata;
+
+  if (tg->dev == false) return GENERIC_KEYSPACE_UNKNOWN_U128;
+
+  if (tg->keyspace >= GENERIC_KEYSPACE_UNKNOWN_U128) return GENERIC_KEYSPACE_UNKNOWN_U128;
+
+  if (pos >= tg->units) return tg->keyspace;
+
+  u128 local = 0;
+
+  const tm_mask_t *m = tm_mask_at (tg, pos, true, &local);
+
+  if (m == NULL) return GENERIC_KEYSPACE_UNKNOWN_U128;
+
+  const u128 cands = m->cand_base + (local * m->cell_rect);
+
+  return cands;
 }
 
 // One base word and the cell it hands the card. The base word is the front positions written out, its
@@ -1715,6 +1781,18 @@ int thread_next_dev (MAYBE_UNUSED generic_global_ctx_t *global_ctx, generic_thre
   const tm_mask_t *m = tm_mask_at (tg, tt->pos, true, &local);
 
   if (m == NULL) return GENERIC_RC_ERROR;
+
+  // A mask with no candidate inside the band is refused a base word at a time, and the cell goes with
+  // it so the whole rectangle is booked as rejected. See tm_mask_split ().
+
+  if (m->dev_reject == true)
+  {
+    cell[0] = m->cell_tmpl;
+
+    tt->pos = tt->pos + 1;
+
+    return GENERIC_RC_SKIP;
+  }
 
   u32 digit[TM_POS_MAX];
 
@@ -1746,6 +1824,23 @@ int thread_next_dev (MAYBE_UNUSED generic_global_ctx_t *global_ctx, generic_thre
   }
 
   cell[0] = m->cell_tmpl;
+
+  // Without a cell the base word is the whole candidate, and hashcat holds it only to the hash mode's
+  // bounds, so the band is applied here the same way thread_next () applies it. A mask with a cell
+  // cannot spell a candidate outside the band, see tm_mask_split ().
+
+  if (m->cell_cnt == 0)
+  {
+    const u32 hardcap = (u32) out_size;
+    const u32 maxlen  = ((tg->pwmax > 0) && (tg->pwmax < hardcap)) ? tg->pwmax : hardcap;
+
+    if ((len > maxlen) || (len < tg->pwmin))
+    {
+      tt->pos = tt->pos + 1;
+
+      return GENERIC_RC_SKIP;
+    }
+  }
 
   // The varlen cell writes from the base word's end, which only this base word knows. slot 0 carries
   // that offset and the kernel runs the running sum from it.

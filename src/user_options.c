@@ -2401,6 +2401,76 @@ u64 user_options_extra_amplifier (hashcat_ctx_t *hashcat_ctx)
   return 1;
 }
 
+// Whether the base words of this run are counted in candidates by the feed itself rather than at the
+// mean cell. Only the device engine amplifies by a cell that differs from one base word to the next,
+// and only a feed that exports global_dev_cands () can say what a stretch of them holds.
+
+bool user_options_extra_base_cands_exact (const hashcat_ctx_t *hashcat_ctx)
+{
+  const user_options_t       *user_options       = hashcat_ctx->user_options;
+  const user_options_extra_t *user_options_extra = hashcat_ctx->user_options_extra;
+
+  const generic_ctx_t *generic_ctx = &hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE];
+
+  if (user_options->slow_candidates == true) return false;
+
+  if (user_options_extra->attack_kern != ATTACK_KERN_PCFG) return false;
+
+  if (generic_ctx->dev_avg == 0) return false;
+
+  if (generic_ctx->global_dev_cands == NULL) return false;
+
+  return true;
+}
+
+// The candidates the first base_words base words of the run stand for, for one salt. This is what a
+// --skip, a --limit, a seek or a restore point is booked at.
+//
+// The mean cell is right only where the base words passed over average it. A token mask under
+// --increment is where they do not: its one position mask carries 36 candidates a base word over the
+// Arabic tokens and its longer masks 46656, so a --skip past the short masks would take the mean of
+// the whole run off the total, and the progress would read 1679616/1594713. A feed that can count its
+// cells answers here, and every other run is counted at the mean cell as before. overflow is set, and
+// the product returned anyway, when the count does not fit.
+
+u128 user_options_extra_base_cands (hashcat_ctx_t *hashcat_ctx, const u128 base_words, bool *overflow)
+{
+  u128 cells = GENERIC_KEYSPACE_UNKNOWN_U128;
+
+  if (user_options_extra_base_cands_exact (hashcat_ctx) == true)
+  {
+    generic_ctx_t *generic_ctx = &hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE];
+
+    cells = generic_ctx->global_dev_cands (&generic_ctx->global_ctx, base_words);
+  }
+
+  if (cells == GENERIC_KEYSPACE_UNKNOWN_U128)
+  {
+    const u64 amplifier = user_options_extra_amplifier (hashcat_ctx);
+
+    if (overflow_check_u128_mul (base_words, amplifier) == true) overflow[0] = true;
+
+    const u128 candidates = base_words * amplifier;
+
+    return candidates;
+  }
+
+  // Where the engine applies the rules itself, every candidate of a cell is tried once per rule, as
+  // user_options_extra_amplifier () multiplies the mean cell.
+
+  const straight_ctx_t *straight_ctx = hashcat_ctx->straight_ctx;
+
+  const bool dev_rules = hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].global_ctx.dev_rules;
+
+  const u64 rules = (dev_rules == true) ? straight_ctx->kernel_rules_cnt : 1;
+
+  if (overflow_check_u128_mul (cells, rules) == true) overflow[0] = true;
+
+  const u128 candidates = cells * rules;
+
+  return candidates;
+}
+
 int user_options_check_files (hashcat_ctx_t *hashcat_ctx)
 {
   folder_config_t      *folder_config      = hashcat_ctx->folder_config;

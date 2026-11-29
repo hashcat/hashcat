@@ -148,8 +148,8 @@ than generating every candidate on the host.
 
 The host engine runs instead for `--stdout`, a rules pass, `--slow-candidates`, a slow hash mode, a
 hash mode with no device-engine kernel, or a mask whose candidates are longer than the device's
-candidate buffer (around 127 bytes) or could be shorter than the hash mode's minimum. The startup line
-says which engine the run got.
+candidate buffer (around 127 bytes) or could fall partly outside the `pw-min` to `pw-max` band. The
+startup line says which engine the run got.
 
 The candidate set and the candidate order are the same on both engines. What differs is what a position
 counts:

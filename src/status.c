@@ -1585,18 +1585,14 @@ bool status_get_stdin_count_exceeded (const hashcat_ctx_t *hashcat_ctx)
   return exceeded;
 }
 
-// What one base word is worth on the device, as the run addresses it.
-// user_options_extra_amplifier () has answered that for every other caller since the amplifying
-// feeds arrived, and this file carried three hand-rolled copies of it. The PCFG arm had to be added
-// to each of the three separately.
+// What the first base_words base words are worth on the device, as the run addresses them.
+// user_options_extra_base_cands () answers that for every caller that books a position, and this file
+// once carried three hand-rolled copies of it. The PCFG arm had to be added to each of the three
+// separately.
 
 static u128 status_candidates_per_salt (const hashcat_ctx_t *hashcat_ctx, const u128 base_words, bool *overflow)
 {
-  const u64 amplifier = user_options_extra_amplifier ((hashcat_ctx_t *) hashcat_ctx);
-
-  if (overflow_check_u128_mul (base_words, amplifier) == true) *overflow = true;
-
-  const u128 candidates = base_words * amplifier;
+  const u128 candidates = user_options_extra_base_cands ((hashcat_ctx_t *) hashcat_ctx, base_words, overflow);
 
   return candidates;
 }
@@ -1687,7 +1683,11 @@ static u128 status_end_per_salt (const hashcat_ctx_t *hashcat_ctx, bool *overflo
   {
     const u128 base_words = MIN (status_ctx->words_limit, status_ctx->words_base);
 
-    if (user_options_extra->attack_kern == ATTACK_KERN_PCFG)
+    // A feed that counts its own cells sizes the window exactly, so only the others are measured.
+
+    const bool exact = user_options_extra_base_cands_exact (hashcat_ctx);
+
+    if ((user_options_extra->attack_kern == ATTACK_KERN_PCFG) && (exact == false))
     {
       const u128 measured = status_window_measured (hashcat_ctx, base_words);
 
@@ -1875,9 +1875,9 @@ time_t status_get_sec_etc (const hashcat_ctx_t *hashcat_ctx)
       if ((progress_end_relative_skip) > 0 && (hashes_msec_all > 0))
       {
         // A total behind the work done is an estimate that came up short. The device engine still makes
-        // one after --skip or a restore without --limit, because the part passed over is booked at the
-        // mean cell. No time left can be told from it, and the subtraction would wrap to a figure past
-        // the age of the universe.
+        // one after --skip or a restore without --limit when its feed cannot count its own cells,
+        // because the part passed over is then booked at the mean cell. No time left can be told from
+        // it, and the subtraction would wrap to a figure past the age of the universe.
 
         if (progress_cur_relative_skip >= progress_end_relative_skip) return 0;
 

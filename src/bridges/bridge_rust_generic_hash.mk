@@ -34,8 +34,8 @@ else
 RUST_LIB_EXT    := so
 endif
 
-RUSTFLAGS_SO    :=
-RUSTFLAGS_DLL   := -C link-arg=-fuse-ld=lld
+RUSTFLAGS_SO    := $(RUST_REPRO_FLAGS)
+RUSTFLAGS_DLL   := $(RUST_REPRO_FLAGS) -C link-arg=-fuse-ld=lld
 
 ifeq ($(ENABLE_LTO),1)
 RUSTFLAGS_SO    += -C lto -C embed-bitcode=y

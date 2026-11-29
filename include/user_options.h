@@ -35,6 +35,9 @@ void user_options_extra_init_rules (hashcat_ctx_t *hashcat_ctx);
 u32 user_options_extra_base_length (hashcat_ctx_t *hashcat_ctx);
 u64 user_options_extra_amplifier (hashcat_ctx_t *hashcat_ctx);
 
+bool user_options_extra_base_cands_exact (const hashcat_ctx_t *hashcat_ctx);
+u128 user_options_extra_base_cands       (hashcat_ctx_t *hashcat_ctx, const u128 base_words, bool *overflow);
+
 void user_options_logger (hashcat_ctx_t *hashcat_ctx);
 
 int user_options_check_files (hashcat_ctx_t *hashcat_ctx);

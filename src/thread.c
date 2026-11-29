@@ -343,7 +343,11 @@ void seek_apply (hashcat_ctx_t *hashcat_ctx)
 
   hc_thread_mutex_unlock (status_ctx->mux_dispatcher);
 
-  const u64 amplifier = user_options_extra_amplifier (hashcat_ctx);
+  // A target past what a u128 of candidates holds cannot be reached, see the feed check in hashcat.c.
+
+  bool overflow = false;
+
+  const u128 restored = user_options_extra_base_cands (hashcat_ctx, target, &overflow);
 
   hc_thread_mutex_lock (status_ctx->mux_counter);
 
@@ -351,7 +355,7 @@ void seek_apply (hashcat_ctx_t *hashcat_ctx)
   {
     status_ctx->words_progress_done[salt_pos]     = 0;
     status_ctx->words_progress_rejected[salt_pos] = 0;
-    status_ctx->words_progress_restored[salt_pos] = target * amplifier;
+    status_ctx->words_progress_restored[salt_pos] = restored;
   }
 
   hc_thread_mutex_unlock (status_ctx->mux_counter);

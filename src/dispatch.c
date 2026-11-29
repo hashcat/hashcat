@@ -942,11 +942,26 @@ static int fill_generic (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_p
 
         const u64 amplifier = user_options_extra_amplifier (hashcat_ctx);
 
+        u128 overlap_cands = overlap * amplifier;
+
+        // A feed that counts its own cells books the overlap at what those base words hold, the same
+        // way a restore point is booked. words_off is already past the overlap here.
+
+        if (user_options_extra_base_cands_exact (hashcat_ctx) == true)
+        {
+          bool overflow = false;
+
+          const u128 cands_end   = user_options_extra_base_cands (hashcat_ctx, words_off,           &overflow);
+          const u128 cands_start = user_options_extra_base_cands (hashcat_ctx, words_off - overlap, &overflow);
+
+          overlap_cands = cands_end - cands_start;
+        }
+
         hc_thread_mutex_lock (status_ctx->mux_counter);
 
         for (u32 salt_pos = 0; salt_pos < hashes->salts_cnt; salt_pos++)
         {
-          status_ctx->words_progress_rejected[salt_pos] += overlap * amplifier;
+          status_ctx->words_progress_rejected[salt_pos] += overlap_cands;
         }
 
         status_ctx->brain_rejects_attacks += overlap;
@@ -1441,9 +1456,20 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
         const u64 amplifier = user_options_extra_amplifier (hashcat_ctx);
 
+        u128 prefix_cands = status_ctx->words_off * amplifier;
+
+        // and a feed that counts its own cells books the prefix at what it holds, as a restore does
+
+        if (user_options_extra_base_cands_exact (hashcat_ctx) == true)
+        {
+          bool overflow = false;
+
+          prefix_cands = user_options_extra_base_cands (hashcat_ctx, status_ctx->words_off, &overflow);
+        }
+
         for (u32 salt_pos = 0; salt_pos < hashes->salts_cnt; salt_pos++)
         {
-          status_ctx->words_progress_rejected[salt_pos] = status_ctx->words_off * amplifier;
+          status_ctx->words_progress_rejected[salt_pos] = prefix_cands;
         }
 
         // the brain reported a contiguous prefix of the keyspace as already done, so the run starts

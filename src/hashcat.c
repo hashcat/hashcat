@@ -674,7 +674,12 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
   }
   else
   {
-    const u128 progress_restored = status_ctx->words_off * amplifier_cnt;
+    // A round whose candidates do not fit a u128 never gets here: mpsp.c refuses such a mask, and the
+    // feed check above such a feed.
+
+    bool overflow = false;
+
+    const u128 progress_restored = user_options_extra_base_cands (hashcat_ctx, status_ctx->words_off, &overflow);
 
     for (u32 i = 0; i < hashes->salts_cnt; i++)
     {

@@ -158,6 +158,20 @@ HC_PLUGIN_ENTRY bool thread_seek     (generic_global_ctx_t *global_ctx, generic_
 HC_PLUGIN_ENTRY bool global_dev_init (generic_global_ctx_t *global_ctx, const u32 **pool, u64 *pool_size, u32 *il_cnt, u32 *avg, u32 *maxword, u32 *front, u32 *step, u32 *varlen, pcfg_cell_t *probe);
 HC_PLUGIN_ENTRY int  thread_next_dev (generic_global_ctx_t *global_ctx, generic_thread_ctx_t *thread_ctx, u8 *out_buf, const int out_size, pcfg_cell_t *cell);
 
+// How many candidates the first pos base words of the device engine stand for, which is optional even
+// for a device engine feed. --skip, --limit, a seek and a restore point name base words, and hashcat
+// books what they pass over in candidates. Without this it books them at the mean cell avg, which is
+// exact only where the base words passed over average that mean. A feed whose cells differ in size and
+// can count them cheaply exports this to have those positions booked exactly.
+//
+// It is the sum of the rectangles thread_next_dev () hands over for base words 0 to pos - 1, a base
+// word the feed skips counted at the cell it would have carried, and the keyspace itself at or past
+// the end. GENERIC_KEYSPACE_UNKNOWN_U128 means the feed cannot say for this run, and hashcat then
+// books at the mean cell. It is called from the status and dispatch threads while the device threads
+// run, so it may read the global context and must not change it.
+
+HC_PLUGIN_ENTRY u128 global_dev_cands (generic_global_ctx_t *global_ctx, const u128 pos);
+
 // How this candidate was made, as text, for --debug-mode.
 //
 // It is given the same four things pcfg_expand () rebuilds a candidate from, so a feed answers by
