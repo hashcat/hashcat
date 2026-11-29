@@ -138,6 +138,14 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
   if (ikepsk->msg_len[5] >= 512) return (PARSER_SALT_LENGTH);
   if (ikepsk->nr_len  >= 64)  return (PARSER_SALT_LENGTH);
 
+  // the optimized kernels hash the nonce pair as a single 64-byte block and the message in a 128-word buffer
+
+  if (hashconfig->opti_type & OPTI_TYPE_OPTIMIZED_KERNEL)
+  {
+    if (ikepsk->msg_len[5] > 503) return (PARSER_SALT_LENGTH);
+    if (ikepsk->nr_len  >  55) return (PARSER_SALT_LENGTH);
+  }
+
   // tokens 0 to 7 take a len_min of 0, so an odd length reaches the loops below, where
   // hex_to_u8 () reads two characters from a token that has one left
 
