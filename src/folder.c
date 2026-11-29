@@ -575,10 +575,11 @@ char **scan_directory (const char *path)
 // the command line. So the two decisions needed then are made here the same way, without creating
 // anything. cache_path is what --cache-path names and profile_path what --profile-dir names, or NULL.
 
-int folder_early_dirs (const folder_request_t *folder_request, MAYBE_UNUSED const char *install_folder, MAYBE_UNUSED const char *shared_folder, const char *cache_path, const char *profile_path, char **shared_dir, char **cache_dir)
+int folder_early_dirs (const folder_request_t *folder_request, MAYBE_UNUSED const char *install_folder, MAYBE_UNUSED const char *shared_folder, MAYBE_UNUSED const char *plugins_folder, const char *cache_path, const char *profile_path, const char *plugins_path, char **shared_dir, char **cache_dir, char **plugins_dir)
 {
-  *shared_dir = NULL;
-  *cache_dir  = NULL;
+  *shared_dir  = NULL;
+  *cache_dir   = NULL;
+  *plugins_dir = NULL;
 
   const size_t exec_path_sz = 1024;
 
@@ -627,6 +628,21 @@ int folder_early_dirs (const folder_request_t *folder_request, MAYBE_UNUSED cons
   if ((installed == true) || (profile_path != NULL))
   {
     *shared_dir = ((installed == true) && (shared_folder != NULL)) ? hcstrdup (shared_folder) : hcstrdup (install_dir);
+
+    // the plugins folder of an installed copy is its own tree, and --plugins-dir names it directly
+
+    if (plugins_path != NULL)
+    {
+      *plugins_dir = hcstrdup (plugins_path);
+    }
+    else if ((installed == true) && (plugins_folder != NULL))
+    {
+      *plugins_dir = hcstrdup (plugins_folder);
+    }
+    else
+    {
+      *plugins_dir = hcstrdup (*shared_dir);
+    }
 
     // an installed hashcat caches per user, which needs a home or XDG_CACHE_HOME
 
@@ -684,6 +700,8 @@ int folder_early_dirs (const folder_request_t *folder_request, MAYBE_UNUSED cons
   if (profile_path != NULL) cache_root = profile_path;
 
   *shared_dir = hcstrdup (shared_root);
+
+  *plugins_dir = (plugins_path != NULL) ? hcstrdup (plugins_path) : hcstrdup (shared_root);
 
   if (cache_path != NULL)
   {
@@ -801,6 +819,7 @@ int folder_config_init (hashcat_ctx_t *hashcat_ctx, MAYBE_UNUSED const char *ins
   char *cache_dir   = NULL;
   char *session_dir = NULL;
   char *shared_dir  = NULL;
+  char *plugins_dir = NULL;
 
   // A program that named its folders with hashcat_session_init_folders () gets the layout of an
   // installed hashcat wherever it runs from, and its own profile folder if it named one. --profile-dir
@@ -894,6 +913,22 @@ int folder_config_init (hashcat_ctx_t *hashcat_ctx, MAYBE_UNUSED const char *ins
 
     shared_dir = (installed == true) ? hcstrdup (shared_folder) : hcstrdup (install_dir);
 
+    // an installed copy keeps its plugins in the plugins folder the build named, everywhere else they
+    // stay beside the shared files, and --plugins-dir overrides both
+
+    if (user_options->plugins_dir != NULL)
+    {
+      plugins_dir = hcstrdup (user_options->plugins_dir);
+    }
+    else if ((installed == true) && (folder_config->plugins_folder != NULL))
+    {
+      plugins_dir = hcstrdup (folder_config->plugins_folder);
+    }
+    else
+    {
+      plugins_dir = hcstrdup (shared_dir);
+    }
+
     hc_mkdir_rec (profile_dir, 0700);
     hc_mkdir     (session_dir, 0700);
 
@@ -905,6 +940,8 @@ int folder_config_init (hashcat_ctx_t *hashcat_ctx, MAYBE_UNUSED const char *ins
     cache_dir   = install_dir;
     session_dir = install_dir;
     shared_dir  = install_dir;
+
+    plugins_dir = (user_options->plugins_dir != NULL) ? hcstrdup (user_options->plugins_dir) : install_dir;
   }
 
   hcfree (resolved_install_folder);
@@ -920,6 +957,10 @@ int folder_config_init (hashcat_ctx_t *hashcat_ctx, MAYBE_UNUSED const char *ins
   char *cache_dir   = install_dir;
   char *session_dir = install_dir;
   char *shared_dir  = install_dir;
+
+  // Windows keeps everything in one folder, plugins included; only --plugins-dir names another
+
+  char *plugins_dir = (user_options->plugins_dir != NULL) ? hcstrdup (user_options->plugins_dir) : install_dir;
 
   // Windows keeps everything in one folder. A program that named its folders gets its profile folder
   // for that, or the shared folder when it named none, and the shared files from the shared folder.
@@ -1121,6 +1162,7 @@ int folder_config_init (hashcat_ctx_t *hashcat_ctx, MAYBE_UNUSED const char *ins
   folder_config->cache_dir    = cache_dir;
   folder_config->session_dir  = session_dir;
   folder_config->shared_dir   = shared_dir;
+  folder_config->plugins_dir  = plugins_dir;
   folder_config->cpath_real   = cpath_real;
 
   return 0;
@@ -1161,14 +1203,18 @@ void folder_config_destroy (hashcat_ctx_t *hashcat_ctx)
   if (folder_config->profile_dir != folder_config->install_dir) hcfree (folder_config->profile_dir);
   if (folder_config->session_dir != folder_config->install_dir) hcfree (folder_config->session_dir);
   if (folder_config->shared_dir  != folder_config->install_dir) hcfree (folder_config->shared_dir);
+  if (folder_config->plugins_dir != folder_config->install_dir) hcfree (folder_config->plugins_dir);
 
   hcfree (folder_config->install_dir);
 
   const folder_request_t request = folder_config->request;
 
+  const char *plugins_folder = folder_config->plugins_folder;
+
   memset (folder_config, 0, sizeof (folder_config_t));
 
-  folder_config->request = request;
+  folder_config->request        = request;
+  folder_config->plugins_folder = plugins_folder;
 }
 
 int hc_mkdir (const char *name, MAYBE_UNUSED const int mode)

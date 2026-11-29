@@ -99,6 +99,7 @@ static const char *const USAGE_BIG_PRE_HASHMODES[] =
   "     --outfile-check-dir         | Dir  | Directory to monitor for 3rd party outfiles      | --outfile-check-dir=x",
   "     --cache-path                | Dir  | Specify the directory hashcat caches in          | --cache-path=/mnt/hccache",
   "     --profile-dir               | Dir  | Installed layout with potfiles and sessions here | --profile-dir=/mnt/hcdata",
+  "     --plugins-dir               | Dir  | Load modules, bridges and feeds from here        | --plugins-dir=/mnt/hcplugins",
   "     --logfile-disable           |      | Disable the logfile                              |",
   USAGE_MODULE_OPTIONS,
   " -b, --benchmark                 |      | Run benchmark of selected hash-modes             |",

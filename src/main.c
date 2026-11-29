@@ -2264,6 +2264,10 @@ int main (int argc, char **argv)
   shared_folder = SHARED_FOLDER;
   #endif
 
+  #if defined (PLUGINS_FOLDER)
+  hashcat_ctx->folder_config->plugins_folder = PLUGINS_FOLDER;
+  #endif
+
   // initialize the user options with some defaults (you can override them later)
 
   if (user_options_init (hashcat_ctx) == -1)

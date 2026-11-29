@@ -1307,6 +1307,7 @@ typedef enum user_options_map
   IDX_RULE_BUF_R                = 'k',
   IDX_RUNTIME                   = 0xff43,
   IDX_CACHE_PATH                = 0xff88,
+  IDX_PLUGINS_DIR               = 0xff1b,
   IDX_SELF_TEST_DISABLE         = 0xff45,
   IDX_SEPARATOR                 = 'p',
   IDX_SESSION                   = 0xff46,
@@ -3293,6 +3294,7 @@ typedef struct user_options
   char        *rp_gen_func_sel;
   char        *cache_path;
   char        *profile_dir;
+  char        *plugins_dir;
   char        *separator;
   const char  *custom_charset_1;
   const char  *custom_charset_2;
@@ -3479,12 +3481,18 @@ typedef struct folder_config
   char *cache_dir;
   char *session_dir;
   char *shared_dir;
+  char *plugins_dir;
   char *cpath_real;
 
   // What a program asked for with hashcat_session_init_folders (). folder_config_destroy () keeps it,
   // because a restore into another working directory sets the folders above up a second time.
 
   folder_request_t request;
+
+  // The plugins folder the build was configured with (PLUGINS_FOLDER), or NULL for a build without
+  // one. Owned by the caller, never freed, and kept across folder_config_destroy () like request.
+
+  const char *plugins_folder;
 
 } folder_config_t;
 
@@ -3761,9 +3769,8 @@ typedef struct generic_global_ctx
   char  *profile_dir;
   char  *cache_dir;
 
-  // Where hashcat keeps the files it ships. A feed that carries data of its own finds it here, the
-  // same way the frontend finds the feed itself: shared_dir/feeds is what was searched to load this
-  // plugin, so shared_dir/<something> is where anything shipped beside it lives.
+  // Where hashcat keeps the files it ships. A feed that carries data of its own finds it here: the
+  // data stays with the shared files even when the plugin itself loads from the plugins folder.
 
   char  *shared_dir;
 

@@ -376,6 +376,7 @@ static bool vf_rule                (option_table_t *table, const option_id_t id,
 static bool vf_hash_recipe         (option_table_t *table, const option_id_t id, option_text_t *text);
 static bool vf_cache_path          (option_table_t *table, const option_id_t id, option_text_t *text);
 static bool vf_profile_dir         (option_table_t *table, const option_id_t id, option_text_t *text);
+static bool vf_plugins_dir         (option_table_t *table, const option_id_t id, option_text_t *text);
 static bool vf_vector_width        (option_table_t *table, const option_id_t id, option_text_t *text);
 static bool vf_backend_devices     (option_table_t *table, const option_id_t id, option_text_t *text);
 static bool vf_device_types        (option_table_t *table, const option_id_t id, option_text_t *text);
@@ -574,6 +575,13 @@ static const option_rule_t option_rules[OPTION_COUNT] =
     .type         = OPTION_TYPE_STR,
     .flags        = OPTION_FLAG_NONEMPTY,
     .value_fn     = vf_cache_path,
+    .actions      = ACT_CRACK | ACT_STDOUT | ACT_BENCHMARK | ACT_SPEED_ONLY | ACT_MODULE_CACHE,
+  },
+  [OPT_PLUGINS_DIR] =
+  {
+    .type         = OPTION_TYPE_STR,
+    .flags        = OPTION_FLAG_NONEMPTY,
+    .value_fn     = vf_plugins_dir,
     .actions      = ACT_CRACK | ACT_STDOUT | ACT_BENCHMARK | ACT_SPEED_ONLY | ACT_MODULE_CACHE,
   },
   [OPT_CPU_AFFINITY] =
@@ -1817,6 +1825,15 @@ static bool vf_profile_dir (option_table_t *table, const option_id_t id, option_
   return false;
 }
 
+static bool vf_plugins_dir (option_table_t *table, const option_id_t id, option_text_t *text)
+{
+  if (hc_path_is_directory (table->given[id].arg) == true) return true;
+
+  text_printf (text, "--plugins-dir must be an existing directory.");
+
+  return false;
+}
+
 static bool vf_vector_width (option_table_t *table, const option_id_t id, option_text_t *text)
 {
   const u64 width = table->value[id];
@@ -2442,6 +2459,7 @@ static u32 table_struct_given (const user_options_t *user_options, const option_
     case OPT_BRIDGE_PARAMETER3:         count = (uo->bridge_parameter3         != NULL);  *arg   = uo->bridge_parameter3;                     break;
     case OPT_BRIDGE_PARAMETER4:         count = (uo->bridge_parameter4         != NULL);  *arg   = uo->bridge_parameter4;                     break;
     case OPT_CACHE_PATH:                count = (uo->cache_path                != NULL);  *arg   = uo->cache_path;                            break;
+    case OPT_PLUGINS_DIR:               count = (uo->plugins_dir               != NULL);  *arg   = uo->plugins_dir;                           break;
     case OPT_CPU_AFFINITY:              count = (uo->cpu_affinity              != NULL);  *arg   = uo->cpu_affinity;                          break;
     case OPT_CUSTOM_CHARSET_1:          count = (uo->custom_charset_1          != NULL);  *arg   = uo->custom_charset_1;                      break;
     case OPT_CUSTOM_CHARSET_2:          count = (uo->custom_charset_2          != NULL);  *arg   = uo->custom_charset_2;                      break;
