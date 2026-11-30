@@ -11,9 +11,10 @@ hashcat is a highly optimized password recovery platform for GPUs, CPUs, and lar
 * Multi-backend: CUDA, HIP, Metal and OpenCL
 * Multi-device: several devices, and mixed device types, in one system
 * Multi-hash: cracks large numbers of hashes at once
-* Over 630 hash modes, each written with performance in mind
+* Over 780 hash modes, each written with performance in mind
 * Hash recipes: write a hash as an expression, such as `pbkdf2_sha256(md5(pass), salt, iter, 32)`, fully GPU accelerated
-* 10 attack modes for password candidate generation
+* 12 attack modes for password candidate generation
+* Non-Latin brute-force masks: Cyrillic, Greek, Arabic, Hebrew, Kana and emoji
 * Assimilation bridge: add a hash mode in C, Python or Rust, without writing a kernel
 * Brain: skips candidates an earlier session already tried
 * Distributed cracking networks, using an overlay
@@ -63,9 +64,9 @@ The [docs](docs/) directory covers each feature. The ones people ask about most:
 * [Plugin development guide](docs/hashcat-plugin-development-guide.md), for adding a hash mode
 * [Assimilation bridge](docs/hashcat-assimilation-bridge.md), and its [Python](docs/hashcat-python-plugin-quickstart.md) and [Rust](docs/hashcat-rust-plugin-quickstart.md) quickstarts
 * [FPGA setup](docs/hashcat-fpga-setup.md), for running bcrypt on FPGA boards with mode 75000
-* [Generic attack mode](docs/hashcat-generic-attack-mode.md), [PCFG](docs/hashcat-pcfg.md), [table](docs/hashcat-table.md) and [association](docs/hashcat-association.md) attacks
+* [Generic attack mode](docs/hashcat-generic-attack-mode.md), [PCFG](docs/hashcat-pcfg.md), [table](docs/hashcat-table.md), [association](docs/hashcat-association.md), [PRINCE](docs/hashcat-prince.md) and [token mask](docs/hashcat-tokenmask.md) attacks
 * [Brain](docs/hashcat-brain.md), for skipping candidates an earlier session already tried
-* [Release notes for v8.0.0](docs/releases_notes_v8.0.0.md), and the full [changelog](docs/changes.txt)
+* [Release notes for v8.1.0](docs/releases_notes_v8.1.0.md), and the full [changelog](docs/changes.txt)
 
 ### Contributing ###
 

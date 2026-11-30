@@ -43,7 +43,7 @@ For a beta you hand out, name the commit instead, `--build-arg HASHCAT_REF=1234a
 
 A ref older than v8.0.0 is refused rather than built. This file passes `CC_WIN=clang`, and a Makefile from before the shared core has no way to tell clang which target a Windows artifact is for.
 
-`SOURCE_DATE_EPOCH` pins the build time that goes into the binaries, which is otherwise the moment of the build. Rebuilding a release to the same bytes therefore means passing the commit time of its tag, `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v8.0.0)`. A beta has no use for it.
+`SOURCE_DATE_EPOCH` pins the build time that goes into the binaries, which is otherwise the moment of the build. Rebuilding a release to the same bytes therefore means passing the commit time of its tag, `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v8.1.0)`. A beta has no use for it.
 
 ### Output ###
 
@@ -53,7 +53,7 @@ The zip holds the same tree as the 7z, for winget, which installs portable appli
 A ref from before the zip was added, v8.0.0 among them, produces the 7z alone.
 
 `<version>` is the version the built binary reports, which the package script asks the Makefile for rather than writing out itself.
-A tag gives the release version on its own, `hashcat-8.0.0.7z`. Any other commit gives git's description of it, `hashcat-8.0.0-9-g1234abc.7z`, so a beta package is distinguishable from the release and from another beta.
+A tag gives the release version on its own, `hashcat-8.1.0.7z`. Any other commit gives git's description of it, `hashcat-8.1.0-9-g1234abc.7z`, so a beta package is distinguishable from the release and from another beta.
 
 You can copy both to your host with this command:
 
