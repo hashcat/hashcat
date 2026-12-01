@@ -6090,6 +6090,71 @@ static u32 recipe_hk_words (const u32 algo)
   return words;
 }
 
+// Check whether the recipe is one plain hash over the password, alone or with one salt before or
+// after it, in a family whose context after whole blocks is its chaining value. A candidate that
+// fits one block then skips the context, see RECIPE_OB in the kernel include. The layout is 1 for
+// the password alone, 2 for salt . pass and 3 for pass . salt, or 0 for a recipe that does not
+// qualify. A utf16le password sets wide.
+
+static u32 recipe_oneblk_layout (const recipe_prog_t *prog, bool *wide)
+{
+  *wide = false;
+
+  if (prog->steps_cnt  != 1) return 0;
+  if (prog->xforms_cnt != 0) return 0;
+
+  const recipe_step_t *step = &prog->steps[0];
+
+  if (step->kind      != RECIPE_KIND_HASH) return 0;
+  if (step->sec       != RECIPE_SEC_MAIN)  return 0;
+  if (step->iter      != 1)                return 0;
+  if (step->cut_start != 0)                return 0;
+
+  if (recipe_hk_words (step->algo) == 0) return 0;
+
+  const recipe_algo_entry_t *entry = recipe_algo (step->algo);
+
+  if (entry == NULL) return 0;
+
+  if ((entry->block_len != 64) && (entry->block_len != 128)) return 0;
+
+  if ((step->parts_cnt == 0) || (step->parts_cnt > 2)) return 0;
+
+  u32 pass_at = RECIPE_MAX_PARTS;
+  u32 salt_at = RECIPE_MAX_PARTS;
+
+  for (u32 i = 0; i < step->parts_cnt; i++)
+  {
+    const recipe_part_t *part = &step->parts[i];
+
+    if ((part->kind == RECIPE_PART_PASS) && (pass_at == RECIPE_MAX_PARTS))
+    {
+      pass_at = i;
+
+      *wide = (part->wide == 1);
+
+      continue;
+    }
+
+    if ((part->kind == RECIPE_PART_SALT) && (part->wide == 0) && (salt_at == RECIPE_MAX_PARTS))
+    {
+      salt_at = i;
+
+      continue;
+    }
+
+    return 0;
+  }
+
+  if (pass_at == RECIPE_MAX_PARTS) return 0;
+
+  u32 layout = 1;
+
+  if (salt_at != RECIPE_MAX_PARTS) layout = (salt_at < pass_at) ? 2 : 3;
+
+  return layout;
+}
+
 // Check whether loop step k is an HMAC whose key depends on the candidate but keeps its value
 // through the loop: pass, a copy of pass, or a carried variable that the loop does not assign. The
 // init kernel then computes its key pads once per candidate, and the tmps carry their chaining
@@ -6811,6 +6876,24 @@ static char *recipe_jit_prog (const recipe_prog_t *src_prog, const bool root_nat
   }
 
   if (pass_plain == true) len += snprintf (buf + len, sizeof (buf) - len, " -D RECIPE_PASS_PLAIN");
+
+  // What one block holds is the block less the 0x80 byte and the length, which takes 8 bytes of a
+  // 64 byte block and 16 of a 128 byte one.
+
+  bool ob_wide = false;
+
+  const u32 ob = recipe_oneblk_layout (&prog, &ob_wide);
+
+  if (ob > 0)
+  {
+    const recipe_algo_entry_t *entry = recipe_algo (prog.steps[0].algo);
+
+    const u32 ob_words = entry->block_len / 4;
+
+    const u32 ob_cap = entry->block_len - 1 - ((entry->block_len == 128) ? 16 : 8);
+
+    len += snprintf (buf + len, sizeof (buf) - len, " -D RECIPE_OB=%u -D RECIPE_OB_WIDE=%u -D RECIPE_OB_WORDS=%u -D RECIPE_OB_CAP=%u", ob, (ob_wide == true) ? 1 : 0, ob_words, ob_cap);
+  }
 
   // Step phases are defined by RECIPE_EV_* in the kernel include. P1 runs once per salt. P2 and P3
   // start from contexts prepared once per salt with parts independent of the candidate. P0 runs per

@@ -6847,6 +6847,539 @@ DECLSPEC RECIPE_INLINE void recipe_eval (PRIVATE_AS const recipe_state_t *st, PR
 
 #endif
 
+// src/recipe.c sets RECIPE_OB for a recipe of one plain hash over the password, alone (1), after a
+// salt (2) or before one (3), in a family whose context after whole blocks is its chaining value.
+// RECIPE_OB_WIDE marks a utf16le password, RECIPE_OB_WORDS is the block's length in words and
+// RECIPE_OB_CAP the most bytes it holds ahead of the 0x80 byte and the length.
+//
+// A candidate that fits is laid out as that one block and run through the family's transform. The
+// update and the final keep the context's block buffer in local memory on nvcc, and the block here
+// stays in registers. A longer candidate, and a utf16le one that is not all ASCII, returns false and
+// takes recipe_eval () as before. The device engine, straight, combinator and mask kernels call
+// these, the mask kernel only at VECT_SIZE 1.
+//
+// The block is built in groups of four words, the shape the append and shift helpers take, and
+// every copy is written out. nvcc leaves a loop over a block array rolled in a kernel this size, and
+// the array then lives in local memory for every candidate, which cost NTLM half its speed.
+
+#ifdef RECIPE_OB
+
+#define RECIPE_OB_TBE3(F) RECIPE_TBE_##F
+#define RECIPE_OB_TBE2(F) RECIPE_OB_TBE3 (F)
+#define RECIPE_OB_TBE     RECIPE_OB_TBE2 (RECIPE_S0_FN)
+
+#define RECIPE_OB_HASH3(F,B,LEN)  \
+{                                 \
+  RECIPE_CTX_##F () ctx;          \
+                                  \
+  RECIPE_INIT_##F ()              \
+                                  \
+  RECIPE_TLW_##F (B, 1, LEN)      \
+                                  \
+  RECIPE_TXS_##F (, B, ctx.h)     \
+                                  \
+  RECIPE_TRAW_##F (_S)            \
+}
+
+#define RECIPE_OB_HASH2(F,B,LEN) RECIPE_OB_HASH3 (F, B, LEN)
+#define RECIPE_OB_HASH(B,LEN)    RECIPE_OB_HASH2 (RECIPE_S0_FN, B, LEN)
+
+// Group G from words O to O + 3 of W, with a word at or past N read as zero.
+
+#define RECIPE_OB_GET4(G,W,O,N)                 \
+{                                               \
+  G[0] = (((O) + 0) < (N)) ? W[(O) + 0] : 0;    \
+  G[1] = (((O) + 1) < (N)) ? W[(O) + 1] : 0;    \
+  G[2] = (((O) + 2) < (N)) ? W[(O) + 2] : 0;    \
+  G[3] = (((O) + 3) < (N)) ? W[(O) + 3] : 0;    \
+}
+
+#define RECIPE_OB_PUT4(B,O,G)  \
+{                              \
+  B[(O) + 0] = G[0];           \
+  B[(O) + 1] = G[1];           \
+  B[(O) + 2] = G[2];           \
+  B[(O) + 3] = G[3];           \
+}
+
+#define RECIPE_OB_OR4(G,X)  \
+{                           \
+  G[0] |= X[0];             \
+  G[1] |= X[1];             \
+  G[2] |= X[2];             \
+  G[3] |= X[3];             \
+}
+
+#define RECIPE_OB_SWAP4(G)          \
+{                                   \
+  G[0] = hc_swap32_S (G[0]);        \
+  G[1] = hc_swap32_S (G[1]);        \
+  G[2] = hc_swap32_S (G[2]);        \
+  G[3] = hc_swap32_S (G[3]);        \
+}
+
+// A shift of a block up by offset bytes, as switch_buffer_by_offset_le_S () does it, but without a
+// branch. The words move by offset / 4 in select stages of 1, 2, 4, 8 and 16 words, and then every
+// word takes its bytes across the word below by offset % 4. When the offset is the candidate's own
+// length, which differs between the threads of a warp, the library's switch took a utf16le
+// password in the combinator kernel from 49 to 8 GH/s on an RTX 4090. Each stage goes from the top
+// word down, so that every word is read before it is written. The masked index only matters in the
+// branch that the constant condition removes, and the funnel ignores its last argument, which only
+// gives both forms the arity of RECIPE_OB_DOWN16.
+
+#define RECIPE_OB_BSW(X,M,K,S,Q) X[K] = (((Q) & (S)) != 0) ? (((K) >= (S)) ? X[((K) - (S)) & (M)] : 0) : X[K];
+#define RECIPE_OB_BAW(X,M,K,O,Z) X[K] = hc_bytealign_S ((((K) > 0) ? X[((K) - 1) & (M)] : 0), X[K], O);
+
+#define RECIPE_OB_DOWN16(F,X,M,A,B) \
+  F (X, M, 15, A, B) \
+  F (X, M, 14, A, B) \
+  F (X, M, 13, A, B) \
+  F (X, M, 12, A, B) \
+  F (X, M, 11, A, B) \
+  F (X, M, 10, A, B) \
+  F (X, M,  9, A, B) \
+  F (X, M,  8, A, B) \
+  F (X, M,  7, A, B) \
+  F (X, M,  6, A, B) \
+  F (X, M,  5, A, B) \
+  F (X, M,  4, A, B) \
+  F (X, M,  3, A, B) \
+  F (X, M,  2, A, B) \
+  F (X, M,  1, A, B) \
+  F (X, M,  0, A, B)
+
+#define RECIPE_OB_DOWN32(F,X,M,A,B) \
+  F (X, M, 31, A, B) \
+  F (X, M, 30, A, B) \
+  F (X, M, 29, A, B) \
+  F (X, M, 28, A, B) \
+  F (X, M, 27, A, B) \
+  F (X, M, 26, A, B) \
+  F (X, M, 25, A, B) \
+  F (X, M, 24, A, B) \
+  F (X, M, 23, A, B) \
+  F (X, M, 22, A, B) \
+  F (X, M, 21, A, B) \
+  F (X, M, 20, A, B) \
+  F (X, M, 19, A, B) \
+  F (X, M, 18, A, B) \
+  F (X, M, 17, A, B) \
+  F (X, M, 16, A, B) \
+  RECIPE_OB_DOWN16 (F, X, M, A, B)
+
+DECLSPEC RECIPE_INLINE void recipe_ob_shift (PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, const u32 offset)
+{
+  const u32 q = offset / 4;
+
+  u32 x[16];
+
+  RECIPE_OB_PUT4 (x,  0, w0)
+  RECIPE_OB_PUT4 (x,  4, w1)
+  RECIPE_OB_PUT4 (x,  8, w2)
+  RECIPE_OB_PUT4 (x, 12, w3)
+
+  RECIPE_OB_DOWN16 (RECIPE_OB_BSW, x, 15, 1, q)
+  RECIPE_OB_DOWN16 (RECIPE_OB_BSW, x, 15, 2, q)
+  RECIPE_OB_DOWN16 (RECIPE_OB_BSW, x, 15, 4, q)
+  RECIPE_OB_DOWN16 (RECIPE_OB_BSW, x, 15, 8, q)
+
+  RECIPE_OB_DOWN16 (RECIPE_OB_BAW, x, 15, offset, 0)
+
+  RECIPE_OB_GET4 (w0, x,  0, 16)
+  RECIPE_OB_GET4 (w1, x,  4, 16)
+  RECIPE_OB_GET4 (w2, x,  8, 16)
+  RECIPE_OB_GET4 (w3, x, 12, 16)
+}
+
+DECLSPEC RECIPE_INLINE void recipe_ob_shift_8x4 (PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, PRIVATE_AS u32 *w4, PRIVATE_AS u32 *w5, PRIVATE_AS u32 *w6, PRIVATE_AS u32 *w7, const u32 offset)
+{
+  const u32 q = offset / 4;
+
+  u32 x[32];
+
+  RECIPE_OB_PUT4 (x,  0, w0)
+  RECIPE_OB_PUT4 (x,  4, w1)
+  RECIPE_OB_PUT4 (x,  8, w2)
+  RECIPE_OB_PUT4 (x, 12, w3)
+  RECIPE_OB_PUT4 (x, 16, w4)
+  RECIPE_OB_PUT4 (x, 20, w5)
+  RECIPE_OB_PUT4 (x, 24, w6)
+  RECIPE_OB_PUT4 (x, 28, w7)
+
+  RECIPE_OB_DOWN32 (RECIPE_OB_BSW, x, 31,  1, q)
+  RECIPE_OB_DOWN32 (RECIPE_OB_BSW, x, 31,  2, q)
+  RECIPE_OB_DOWN32 (RECIPE_OB_BSW, x, 31,  4, q)
+  RECIPE_OB_DOWN32 (RECIPE_OB_BSW, x, 31,  8, q)
+  RECIPE_OB_DOWN32 (RECIPE_OB_BSW, x, 31, 16, q)
+
+  RECIPE_OB_DOWN32 (RECIPE_OB_BAW, x, 31, offset, 0)
+
+  RECIPE_OB_GET4 (w0, x,  0, 32)
+  RECIPE_OB_GET4 (w1, x,  4, 32)
+  RECIPE_OB_GET4 (w2, x,  8, 32)
+  RECIPE_OB_GET4 (w3, x, 12, 32)
+  RECIPE_OB_GET4 (w4, x, 16, 32)
+  RECIPE_OB_GET4 (w5, x, 20, 32)
+  RECIPE_OB_GET4 (w6, x, 24, 32)
+  RECIPE_OB_GET4 (w7, x, 28, 32)
+}
+
+// The salt's own bytes in memory order, zero past salt_len. It is the same for every candidate of
+// the salt, so the kernel prepares it once per salt.
+
+DECLSPEC void recipe_ob_prep (PRIVATE_AS u32 *t, PRIVATE_AS const u32 *s, const u32 salt_len)
+{
+  for (u32 i = 0; i < RECIPE_OB_WORDS; i++)
+  {
+    const u32 pos  = i * 4;
+    const u32 have = (salt_len > pos) ? (salt_len - pos) : 0;
+
+    const u32 mask = (have >= 4) ? 0xffffffff : ((1u << (have * 8)) - 1);
+
+    t[i] = s[i] & mask;
+  }
+}
+
+// Whether a password of pw_len bytes fits one block with the salt, and, for a utf16le password,
+// whether the groups hold only ASCII. A byte above 0x7f starts a UTF-8 sequence, which
+// recipe_eval () decodes. Both are decided before the password moves, so that nothing after the
+// shift branches on the data.
+
+#if RECIPE_OB_WIDE == 1
+#define RECIPE_OB_PASS_LEN(L) ((L) * 2)
+#else
+#define RECIPE_OB_PASS_LEN(L) (L)
+#endif
+
+#if RECIPE_OB == 1
+#define RECIPE_OB_FITS(L,SL) (RECIPE_OB_PASS_LEN (L) <= RECIPE_OB_CAP)
+#else
+#define RECIPE_OB_FITS(L,SL) ((RECIPE_OB_PASS_LEN (L) + (SL)) <= RECIPE_OB_CAP)
+#endif
+
+#define RECIPE_OB_HIGH8(A,B) ((A)[0] | (A)[1] | (A)[2] | (A)[3] | (B)[0] | (B)[1] | (B)[2] | (B)[3])
+
+// The block for a password in the groups w0 to w3, and w4 to w7 for a 128 byte block, zero past
+// pw_len. t is the salt from recipe_ob_prep (). The result goes to r as recipe_eval () leaves it.
+// The callers fill the groups, never an array, see the note on loops above. A 64 byte block leaves
+// w4 to w7 alone.
+
+DECLSPEC RECIPE_INLINE void recipe_ob_block (MAYBE_UNUSED PRIVATE_AS const u32 *t, PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, MAYBE_UNUSED PRIVATE_AS u32 *w4, MAYBE_UNUSED PRIVATE_AS u32 *w5, MAYBE_UNUSED PRIVATE_AS u32 *w6, MAYBE_UNUSED PRIVATE_AS u32 *w7, const u32 pw_len, MAYBE_UNUSED const u32 salt_len, PRIVATE_AS u32 *r)
+{
+  #if RECIPE_OB_WIDE == 1
+  const u32 pass_len = pw_len * 2;
+  #else
+  const u32 pass_len = pw_len;
+  #endif
+
+  #if RECIPE_OB == 1
+  const u32 need = pass_len;
+  #else
+  const u32 need = pass_len + salt_len;
+  #endif
+
+  #if RECIPE_OB_WIDE == 1
+
+  // The password is widened in place from the last group down, as the optimized kernels do it.
+
+  #if RECIPE_OB_WORDS == 32
+
+  // The password alone takes its 0x80 byte ahead of the widening, which moves it to twice the
+  // offset.
+
+  #if RECIPE_OB == 1
+  append_0x80_4x4_S (w0, w1, w2, w3, pw_len);
+  #endif
+
+  make_utf16le_S (w3, w6, w7);
+  make_utf16le_S (w2, w4, w5);
+  make_utf16le_S (w1, w2, w3);
+  make_utf16le_S (w0, w0, w1);
+
+  #else
+
+  #if RECIPE_OB == 1
+  append_0x80_2x4_S (w0, w1, pw_len);
+  #endif
+
+  make_utf16le_S (w1, w2, w3);
+  make_utf16le_S (w0, w0, w1);
+
+  #endif
+
+  #endif
+
+  #if RECIPE_OB > 1
+
+  u32 s0[4];
+  u32 s1[4];
+  u32 s2[4];
+  u32 s3[4];
+
+  RECIPE_OB_GET4 (s0, t,  0, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s1, t,  4, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s2, t,  8, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s3, t, 12, RECIPE_OB_WORDS)
+
+  #if RECIPE_OB_WORDS == 32
+  u32 s4[4];
+  u32 s5[4];
+  u32 s6[4];
+  u32 s7[4];
+
+  RECIPE_OB_GET4 (s4, t, 16, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s5, t, 20, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s6, t, 24, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (s7, t, 28, RECIPE_OB_WORDS)
+  #endif
+
+  // The second part moves behind the first. With the password after the salt that is the salt's
+  // length, the same for every candidate, and with the salt after the password it is the
+  // password's. What passes the end of the block is nothing, by the check above. A shift by the
+  // password's length takes recipe_ob_shift () for a utf16le password. The library's switch is
+  // the faster one for the others.
+
+  #if RECIPE_OB == 2
+
+  #if RECIPE_OB_WORDS == 32
+  switch_buffer_by_offset_8x4_le_S (w0, w1, w2, w3, w4, w5, w6, w7, salt_len);
+  #else
+  switch_buffer_by_offset_le_S (w0, w1, w2, w3, salt_len);
+  #endif
+
+  #else
+
+  #if RECIPE_OB_WORDS == 32
+  #if RECIPE_OB_WIDE == 1
+  recipe_ob_shift_8x4 (s0, s1, s2, s3, s4, s5, s6, s7, pass_len);
+  #else
+  switch_buffer_by_offset_8x4_le_S (s0, s1, s2, s3, s4, s5, s6, s7, pass_len);
+  #endif
+  #else
+  #if RECIPE_OB_WIDE == 1
+  recipe_ob_shift (s0, s1, s2, s3, pass_len);
+  #else
+  switch_buffer_by_offset_le_S (s0, s1, s2, s3, pass_len);
+  #endif
+  #endif
+
+  #endif
+
+  RECIPE_OB_OR4 (w0, s0)
+  RECIPE_OB_OR4 (w1, s1)
+  RECIPE_OB_OR4 (w2, s2)
+  RECIPE_OB_OR4 (w3, s3)
+
+  #if RECIPE_OB_WORDS == 32
+  RECIPE_OB_OR4 (w4, s4)
+  RECIPE_OB_OR4 (w5, s5)
+  RECIPE_OB_OR4 (w6, s6)
+  RECIPE_OB_OR4 (w7, s7)
+  #endif
+
+  #endif
+
+  // Every layout but the wide password alone, which took its 0x80 byte above.
+
+  #if (RECIPE_OB > 1) || (RECIPE_OB_WIDE == 0)
+
+  #if RECIPE_OB_WORDS == 32
+  append_0x80_8x4_S (w0, w1, w2, w3, w4, w5, w6, w7, need);
+  #else
+  append_0x80_4x4_S (w0, w1, w2, w3, need);
+  #endif
+
+  #endif
+
+  #if RECIPE_OB_TBE == 1
+
+  RECIPE_OB_SWAP4 (w0)
+  RECIPE_OB_SWAP4 (w1)
+  RECIPE_OB_SWAP4 (w2)
+  RECIPE_OB_SWAP4 (w3)
+
+  #if RECIPE_OB_WORDS == 32
+  RECIPE_OB_SWAP4 (w4)
+  RECIPE_OB_SWAP4 (w5)
+  RECIPE_OB_SWAP4 (w6)
+  RECIPE_OB_SWAP4 (w7)
+  #endif
+
+  #endif
+
+  u32 b[RECIPE_OB_WORDS];
+
+  RECIPE_OB_PUT4 (b,  0, w0)
+  RECIPE_OB_PUT4 (b,  4, w1)
+  RECIPE_OB_PUT4 (b,  8, w2)
+  RECIPE_OB_PUT4 (b, 12, w3)
+
+  #if RECIPE_OB_WORDS == 32
+  RECIPE_OB_PUT4 (b, 16, w4)
+  RECIPE_OB_PUT4 (b, 20, w5)
+  RECIPE_OB_PUT4 (b, 24, w6)
+  RECIPE_OB_PUT4 (b, 28, w7)
+  #endif
+
+  u32 raw[16];
+
+  RECIPE_OB_HASH (b, need)
+
+  RECIPE_ROOT (_S)
+}
+
+// t is the salt from recipe_ob_prep (), w the candidate, zero past pw_len, and w_cnt its words. A
+// utf16le password takes at most half the block, which is 16 words of the array at most, and the
+// array always has that many.
+
+DECLSPEC RECIPE_INLINE bool recipe_ob_eval (MAYBE_UNUSED PRIVATE_AS const u32 *t, PRIVATE_AS const u32 *w, MAYBE_UNUSED const u32 w_cnt, const u32 pw_len, MAYBE_UNUSED const u32 salt_len, PRIVATE_AS u32 *r)
+{
+  if (RECIPE_OB_FITS (pw_len, salt_len) == false) return false;
+
+  u32 w0[4];
+  u32 w1[4];
+  u32 w2[4];
+  u32 w3[4];
+  u32 w4[4];
+  u32 w5[4];
+  u32 w6[4];
+  u32 w7[4];
+
+  #if RECIPE_OB_WIDE == 1
+
+  RECIPE_OB_GET4 (w0, w, 0, 16)
+  RECIPE_OB_GET4 (w1, w, 4, 16)
+
+  u32 high = RECIPE_OB_HIGH8 (w0, w1);
+
+  #if RECIPE_OB_WORDS == 32
+  RECIPE_OB_GET4 (w2, w,  8, 16)
+  RECIPE_OB_GET4 (w3, w, 12, 16)
+
+  high |= RECIPE_OB_HIGH8 (w2, w3);
+  #endif
+
+  if ((high & 0x80808080) != 0) return false;
+
+  #else
+
+  RECIPE_OB_GET4 (w0, w,  0, w_cnt)
+  RECIPE_OB_GET4 (w1, w,  4, w_cnt)
+  RECIPE_OB_GET4 (w2, w,  8, w_cnt)
+  RECIPE_OB_GET4 (w3, w, 12, w_cnt)
+
+  #if RECIPE_OB_WORDS == 32
+  RECIPE_OB_GET4 (w4, w, 16, w_cnt)
+  RECIPE_OB_GET4 (w5, w, 20, w_cnt)
+  RECIPE_OB_GET4 (w6, w, 24, w_cnt)
+  RECIPE_OB_GET4 (w7, w, 28, w_cnt)
+  #endif
+
+  #endif
+
+  recipe_ob_block (t, w0, w1, w2, w3, w4, w5, w6, w7, pw_len, salt_len, r);
+
+  return true;
+}
+
+// The combinator kernel's candidate is w, zero past pw_len, followed by the right word in global
+// memory, zero past tail_len. A pair that fits one block is joined in the groups.
+
+DECLSPEC RECIPE_INLINE bool recipe_ob_eval_tail (MAYBE_UNUSED PRIVATE_AS const u32 *t, PRIVATE_AS const u32 *w, const u32 pw_len, GLOBAL_AS const u32 *tail, const u32 tail_len, MAYBE_UNUSED const u32 salt_len, PRIVATE_AS u32 *r)
+{
+  const u32 len = pw_len + tail_len;
+
+  if (RECIPE_OB_FITS (len, salt_len) == false) return false;
+
+  u32 c0[4];
+  u32 c1[4];
+  u32 c2[4];
+  u32 c3[4];
+  u32 c4[4];
+  u32 c5[4];
+  u32 c6[4];
+  u32 c7[4];
+
+  RECIPE_OB_GET4 (c0, tail,  0, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c1, tail,  4, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c2, tail,  8, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c3, tail, 12, RECIPE_OB_WORDS)
+
+  u32 b0[4];
+  u32 b1[4];
+  u32 b2[4];
+  u32 b3[4];
+
+  RECIPE_OB_GET4 (b0, w,  0, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b1, w,  4, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b2, w,  8, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b3, w, 12, RECIPE_OB_WORDS)
+
+  // Both words are checked for bytes above 0x7f before the right word moves behind w by w's
+  // length, with the same choice of shift as recipe_ob_block () makes for the salt.
+
+  #if RECIPE_OB_WIDE == 1
+
+  u32 high = RECIPE_OB_HIGH8 (b0, b1) | RECIPE_OB_HIGH8 (c0, c1);
+
+  #if RECIPE_OB_WORDS == 32
+  high |= RECIPE_OB_HIGH8 (b2, b3) | RECIPE_OB_HIGH8 (c2, c3);
+  #endif
+
+  if ((high & 0x80808080) != 0) return false;
+
+  #endif
+
+  #if RECIPE_OB_WORDS == 32
+
+  RECIPE_OB_GET4 (c4, tail, 16, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c5, tail, 20, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c6, tail, 24, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (c7, tail, 28, RECIPE_OB_WORDS)
+
+  u32 b4[4];
+  u32 b5[4];
+  u32 b6[4];
+  u32 b7[4];
+
+  RECIPE_OB_GET4 (b4, w, 16, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b5, w, 20, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b6, w, 24, RECIPE_OB_WORDS)
+  RECIPE_OB_GET4 (b7, w, 28, RECIPE_OB_WORDS)
+
+  #if RECIPE_OB_WIDE == 1
+  recipe_ob_shift_8x4 (c0, c1, c2, c3, c4, c5, c6, c7, pw_len);
+  #else
+  switch_buffer_by_offset_8x4_le_S (c0, c1, c2, c3, c4, c5, c6, c7, pw_len);
+  #endif
+
+  RECIPE_OB_OR4 (c4, b4)
+  RECIPE_OB_OR4 (c5, b5)
+  RECIPE_OB_OR4 (c6, b6)
+  RECIPE_OB_OR4 (c7, b7)
+
+  #else
+
+  #if RECIPE_OB_WIDE == 1
+  recipe_ob_shift (c0, c1, c2, c3, pw_len);
+  #else
+  switch_buffer_by_offset_le_S (c0, c1, c2, c3, pw_len);
+  #endif
+
+  #endif
+
+  RECIPE_OB_OR4 (c0, b0)
+  RECIPE_OB_OR4 (c1, b1)
+  RECIPE_OB_OR4 (c2, b2)
+  RECIPE_OB_OR4 (c3, b3)
+
+  recipe_ob_block (t, c0, c1, c2, c3, c4, c5, c6, c7, len, salt_len, r);
+
+  return true;
+}
+
+#endif
+
 #if (VECT_SIZE > 1) && defined (RECIPE_WIDE) && !defined (RECIPE_LOOP)
 
 // Prepare scalar state from lane 0 of the salt, which all lanes share. This path runs only when at

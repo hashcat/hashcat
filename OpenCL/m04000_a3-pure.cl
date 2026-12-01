@@ -235,6 +235,17 @@ KERNEL_FQ KERNEL_FA void m04000_mxx (KERN_ATTR_VECTOR ())
 
   recipe_prep (&st, s, salt_len);
 
+  // A candidate that fits one block of the recipe's hash is hashed as that block, see RECIPE_OB in
+  // inc_recipe.cl. That code is scalar, and pure kernels run with VECT_SIZE 1 on every GPU.
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1) && (VECT_SIZE == 1)
+  u32 ob_salt[RECIPE_OB_WORDS];
+
+  recipe_ob_prep (ob_salt, s, salt_len);
+  #elif defined RECIPE_OB && (VECT_SIZE == 1)
+  PRIVATE_AS const u32 *ob_salt = s;
+  #endif
+
   // Only the first word changes per candidate. Swap the remaining words once here.
 
   #ifdef RECIPE_BE_PASS
@@ -261,7 +272,13 @@ KERNEL_FQ KERNEL_FA void m04000_mxx (KERN_ATTR_VECTOR ())
 
     u32x r[16];
 
-    #if (VECT_SIZE > 1) && defined (RECIPE_WIDE) && defined (RECIPE_WIDE_LANES)
+    #if defined RECIPE_OB && (VECT_SIZE == 1)
+
+    const bool ob = recipe_ob_eval (ob_salt, w, 64, pw_len, salt_len, r);
+
+    if (ob == false) recipe_eval (&st, w, RECIPE_WB, pw_len, s, salt_len, r);
+
+    #elif (VECT_SIZE > 1) && defined (RECIPE_WIDE) && defined (RECIPE_WIDE_LANES)
 
     recipe_eval_lanes (&st, w, pw_len, s, salt_len, r);
 
@@ -383,6 +400,17 @@ KERNEL_FQ KERNEL_FA void m04000_sxx (KERN_ATTR_VECTOR ())
 
   recipe_prep (&st, s, salt_len);
 
+  // A candidate that fits one block of the recipe's hash is hashed as that block, see RECIPE_OB in
+  // inc_recipe.cl. That code is scalar, and pure kernels run with VECT_SIZE 1 on every GPU.
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1) && (VECT_SIZE == 1)
+  u32 ob_salt[RECIPE_OB_WORDS];
+
+  recipe_ob_prep (ob_salt, s, salt_len);
+  #elif defined RECIPE_OB && (VECT_SIZE == 1)
+  PRIVATE_AS const u32 *ob_salt = s;
+  #endif
+
   // Only the first word changes per candidate. Swap the remaining words once here.
 
   #ifdef RECIPE_BE_PASS
@@ -409,7 +437,13 @@ KERNEL_FQ KERNEL_FA void m04000_sxx (KERN_ATTR_VECTOR ())
 
     u32x r[16];
 
-    #if (VECT_SIZE > 1) && defined (RECIPE_WIDE) && defined (RECIPE_WIDE_LANES)
+    #if defined RECIPE_OB && (VECT_SIZE == 1)
+
+    const bool ob = recipe_ob_eval (ob_salt, w, 64, pw_len, salt_len, r);
+
+    if (ob == false) recipe_eval (&st, w, RECIPE_WB, pw_len, s, salt_len, r);
+
+    #elif (VECT_SIZE > 1) && defined (RECIPE_WIDE) && defined (RECIPE_WIDE_LANES)
 
     recipe_eval_lanes (&st, w, pw_len, s, salt_len, r);
 

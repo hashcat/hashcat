@@ -161,6 +161,10 @@ typedef struct pcfg_hash_ctx
   u32 salt_len;
   u32 s[64];
 
+  #if defined RECIPE_OB && (RECIPE_OB > 1)
+  u32 ob[RECIPE_OB_WORDS];
+  #endif
+
   recipe_state_t st;
 
 } pcfg_hash_ctx_t;
@@ -183,6 +187,12 @@ DECLSPEC void pcfg_hash_init (PRIVATE_AS pcfg_hash_ctx_t *hc, GLOBAL_AS const sa
   // Prepare work independent of the candidate once per salt.
 
   recipe_prep (&hc->st, hc->s, hc->salt_len);
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1)
+
+  recipe_ob_prep (hc->ob, hc->s, hc->salt_len);
+
+  #endif
 }
 
 DECLSPEC void pcfg_hash_setup (MAYBE_UNUSED PRIVATE_AS pcfg_hash_ctx_t *hc, MAYBE_UNUSED PRIVATE_AS u32 *w, MAYBE_UNUSED const u32 pw_len)
@@ -192,6 +202,29 @@ DECLSPEC void pcfg_hash_setup (MAYBE_UNUSED PRIVATE_AS pcfg_hash_ctx_t *hc, MAYB
 DECLSPEC bool pcfg_hash (PRIVATE_AS const pcfg_hash_ctx_t *hc, PRIVATE_AS u32 *w, const u32 len, PRIVATE_AS u32 *dgst)
 {
   u32 r[16];
+
+  #ifdef RECIPE_OB
+
+  // A candidate that fits one block of the recipe's hash is hashed as that block, see RECIPE_OB in
+  // inc_recipe.cl. The array is zero past the candidate and PCFG_DEV_WORDS long.
+
+  #if RECIPE_OB > 1
+  PRIVATE_AS const u32 *t = hc->ob;
+  #else
+  PRIVATE_AS const u32 *t = hc->s;
+  #endif
+
+  if (recipe_ob_eval (t, w, PCFG_DEV_WORDS, len, hc->salt_len, r) == true)
+  {
+    dgst[0] = r[DGST_R0];
+    dgst[1] = r[DGST_R1];
+    dgst[2] = r[DGST_R2];
+    dgst[3] = r[DGST_R3];
+
+    return true;
+  }
+
+  #endif
 
   // This gate assumes the password is read wide, as a full 64 word copy, exactly when
   // RECIPE_PASS_PLAIN is not set. The wide read is RECIPE_XRUN, which a recipe runs only to

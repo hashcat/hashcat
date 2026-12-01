@@ -201,6 +201,17 @@ KERNEL_FQ KERNEL_FA void m04000_mxx (KERN_ATTR_RULES ())
 
   recipe_prep (&st, s, salt_len);
 
+  // A candidate that fits one block of the recipe's hash is hashed as that block, see RECIPE_OB in
+  // inc_recipe.cl. The rule engine leaves the buffer zero past the candidate.
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1)
+  u32 ob_salt[RECIPE_OB_WORDS];
+
+  recipe_ob_prep (ob_salt, s, salt_len);
+  #elif defined RECIPE_OB
+  PRIVATE_AS const u32 *ob_salt = s;
+  #endif
+
   /**
    * loop
    */
@@ -213,7 +224,13 @@ KERNEL_FQ KERNEL_FA void m04000_mxx (KERN_ATTR_RULES ())
 
     u32 r[16];
 
+    #ifdef RECIPE_OB
+    const bool ob = recipe_ob_eval (ob_salt, tmp.i, 64, tmp.pw_len, salt_len, r);
+
+    if (ob == false) recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+    #else
     recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+    #endif
 
     const u32 r0 = r[DGST_R0];
     const u32 r1 = r[DGST_R1];
@@ -280,6 +297,17 @@ KERNEL_FQ KERNEL_FA void m04000_sxx (KERN_ATTR_RULES ())
 
   recipe_prep (&st, s, salt_len);
 
+  // A candidate that fits one block of the recipe's hash is hashed as that block, see RECIPE_OB in
+  // inc_recipe.cl. The rule engine leaves the buffer zero past the candidate.
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1)
+  u32 ob_salt[RECIPE_OB_WORDS];
+
+  recipe_ob_prep (ob_salt, s, salt_len);
+  #elif defined RECIPE_OB
+  PRIVATE_AS const u32 *ob_salt = s;
+  #endif
+
   /**
    * loop
    */
@@ -292,7 +320,13 @@ KERNEL_FQ KERNEL_FA void m04000_sxx (KERN_ATTR_RULES ())
 
     u32 r[16];
 
+    #ifdef RECIPE_OB
+    const bool ob = recipe_ob_eval (ob_salt, tmp.i, 64, tmp.pw_len, salt_len, r);
+
+    if (ob == false) recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+    #else
     recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+    #endif
 
     const u32 r0 = r[DGST_R0];
     const u32 r1 = r[DGST_R1];
