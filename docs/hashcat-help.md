@@ -69,6 +69,7 @@ Usage: hashcat [options]... hash|hashfile|hccapxfile [dictionary|mask|directory]
      --outfile-check-dir         | Dir  | Directory to monitor for 3rd party outfiles      | --outfile-check-dir=x
      --cache-path                | Dir  | Specify the directory hashcat caches in          | --cache-path=/mnt/hccache
      --profile-dir               | Dir  | Installed layout with potfiles and sessions here | --profile-dir=/mnt/hcdata
+     --plugins-dir               | Dir  | Load modules, bridges and feeds from here        | --plugins-dir=/mnt/hcplugins
      --logfile-disable           |      | Disable the logfile                              |
      --eapol-message-pair        | Num  | Load only EAPOL message pairs matching X         | --eapol-message-pair=2
      --nonce-error-corrections   | Num  | BF size range to replace AP's nonce last bytes   | --nonce-error-corrections=16
