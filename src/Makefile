@@ -331,6 +331,7 @@ MANUAL_FOLDER           ?= $(SHARED_ROOT_FOLDER)/man/man1
 LIBRARY_FOLDER          ?= $(PREFIX)/lib
 LIBRARY_DEV_ROOT_FOLDER ?= $(PREFIX)/include
 LIBRARY_DEV_FOLDER      ?= $(LIBRARY_DEV_ROOT_FOLDER)/hashcat
+PLUGINS_FOLDER          ?= $(LIBRARY_FOLDER)/hashcat
 
 ##
 ## Dependencies paths
@@ -1453,7 +1454,7 @@ obj/api.c: $(API_HEADER_ROOTS)
 ##
 
 ARRANGEMENT             := SHARED=$(SHARED) PLUGIN_ABI=$(MODULE_INTERFACE_VERSION) PLUGINS=$(PLUGIN_PLATFORM_so)
-ARRANGEMENT             += INSTALL_FOLDER=$(INSTALL_FOLDER) SHARED_FOLDER=$(SHARED_FOLDER) DOCUMENT_FOLDER=$(DOCUMENT_FOLDER) LIBRARY_FOLDER=$(LIBRARY_FOLDER)
+ARRANGEMENT             += INSTALL_FOLDER=$(INSTALL_FOLDER) SHARED_FOLDER=$(SHARED_FOLDER) DOCUMENT_FOLDER=$(DOCUMENT_FOLDER) LIBRARY_FOLDER=$(LIBRARY_FOLDER) PLUGINS_FOLDER=$(PLUGINS_FOLDER)
 
 .PHONY: FORCE
 FORCE:
@@ -1592,7 +1593,7 @@ $(foreach P,$(SHARED_PLATFORMS),$(eval $(call LIBRARY_RULES,$(P))))
 ## the executable.
 
 FRONTEND_DEFINES        := -DCOMPTIME=$(COMPTIME) -DVERSION_TAG=\"$(VERSION_TAG)\"
-FRONTEND_FOLDERS        := -DINSTALL_FOLDER=\"$(INSTALL_FOLDER)\" -DSHARED_FOLDER=\"$(SHARED_FOLDER)\" -DDOCUMENT_FOLDER=\"$(DOCUMENT_FOLDER)\"
+FRONTEND_FOLDERS        := -DINSTALL_FOLDER=\"$(INSTALL_FOLDER)\" -DSHARED_FOLDER=\"$(SHARED_FOLDER)\" -DDOCUMENT_FOLDER=\"$(DOCUMENT_FOLDER)\" -DPLUGINS_FOLDER=\"$(PLUGINS_FOLDER)\"
 
 FRONTEND_DEFINES_NATIVE := $(FRONTEND_DEFINES) $(FRONTEND_FOLDERS)
 FRONTEND_DEFINES_LINUX  := $(FRONTEND_DEFINES) $(FRONTEND_FOLDERS)
@@ -1953,9 +1954,9 @@ install_kernels: install_shared
 
 .PHONY: install_modules
 install_modules: install_shared modules
-	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(SHARED_FOLDER)/modules
-	$(FIND) modules/  -mindepth 1 -type d -execdir $(INSTALL) -m 755 -d     $(DESTDIR)$(SHARED_FOLDER)/modules/{} \;
-	$(FIND) modules/  -mindepth 1 -type f -execdir $(INSTALL) -p -m 644 {}  $(DESTDIR)$(SHARED_FOLDER)/modules/{} \;
+	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(PLUGINS_FOLDER)/modules
+	$(FIND) modules/  -mindepth 1 -type d -execdir $(INSTALL) -m 755 -d     $(DESTDIR)$(PLUGINS_FOLDER)/modules/{} \;
+	$(FIND) modules/  -mindepth 1 -type f -execdir $(INSTALL) -p -m 644 {}  $(DESTDIR)$(PLUGINS_FOLDER)/modules/{} \;
 
 .PHONY: install_module_cache
 install_module_cache: install_shared $(HASHCAT_FRONTEND) modules
@@ -1976,15 +1977,15 @@ install_python: install_shared
 
 .PHONY: install_bridges
 install_bridges: install_shared bridges
-	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(SHARED_FOLDER)/bridges
-	$(FIND) bridges/  -mindepth 1 -type d -exec $(INSTALL) -m 755 -d        $(DESTDIR)$(SHARED_FOLDER)/{} \;
-	$(FIND) bridges/  -mindepth 1 -type f -exec $(INSTALL) -m 644 {}        $(DESTDIR)$(SHARED_FOLDER)/{} \;
+	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(PLUGINS_FOLDER)/bridges
+	$(FIND) bridges/  -mindepth 1 -type d -exec $(INSTALL) -m 755 -d        $(DESTDIR)$(PLUGINS_FOLDER)/{} \;
+	$(FIND) bridges/  -mindepth 1 -type f -exec $(INSTALL) -m 644 {}        $(DESTDIR)$(PLUGINS_FOLDER)/{} \;
 
 .PHONY: install_feeds
 install_feeds: install_shared feeds
-	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(SHARED_FOLDER)/feeds
-	$(FIND) feeds/    -mindepth 1 -type d -execdir $(INSTALL) -m 755 -d     $(DESTDIR)$(SHARED_FOLDER)/feeds/{} \;
-	$(FIND) feeds/    -mindepth 1 -type f -execdir $(INSTALL) -m 644 {}     $(DESTDIR)$(SHARED_FOLDER)/feeds/{} \;
+	$(INSTALL) -m 755 -d                                                    $(DESTDIR)$(PLUGINS_FOLDER)/feeds
+	$(FIND) feeds/    -mindepth 1 -type d -execdir $(INSTALL) -m 755 -d     $(DESTDIR)$(PLUGINS_FOLDER)/feeds/{} \;
+	$(FIND) feeds/    -mindepth 1 -type f -execdir $(INSTALL) -m 644 {}     $(DESTDIR)$(PLUGINS_FOLDER)/feeds/{} \;
 
 .PHONY: install_library
 install_library: $(HASHCAT_LIBRARY)
@@ -2022,6 +2023,7 @@ uninstall:
 	$(RM) -f  $(addprefix $(DESTDIR)$(INSTALL_FOLDER)/,$(notdir ${TOOLS}))
 	$(RM) -f  $(DESTDIR)$(LIBRARY_FOLDER)/$(HASHCAT_LIBRARY)
 	$(RM) -rf $(DESTDIR)$(LIBRARY_DEV_FOLDER)
+	$(RM) -rf $(DESTDIR)$(PLUGINS_FOLDER)
 	$(RM) -rf $(DESTDIR)$(SHARED_FOLDER)
 	$(RM) -rf $(DESTDIR)$(DOCUMENT_FOLDER)
 	$(RM) -f  $(DESTDIR)$(MANUAL_FOLDER)/hashcat.1

@@ -73,6 +73,7 @@ int user_options_init (hashcat_ctx_t *hashcat_ctx)
   user_options->bitmap_min                 = BITMAP_MIN;
   user_options->cache_path                 = NULL;
   user_options->profile_dir                = NULL;
+  user_options->plugins_dir                = NULL;
   #ifdef WITH_BRAIN
   user_options->brain_client               = BRAIN_CLIENT;
   user_options->brain_feed                 = false;
@@ -286,8 +287,9 @@ void user_options_prescan (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
 
     const bool is_cache   = prescan_match (arg, typed_len, "cache-path");
     const bool is_profile = prescan_match (arg, typed_len, "profile-dir");
+    const bool is_plugins = prescan_match (arg, typed_len, "plugins-dir");
 
-    if ((is_cache == false) && (is_profile == false)) continue;
+    if ((is_cache == false) && (is_profile == false) && (is_plugins == false)) continue;
 
     char *value = NULL;
 
@@ -308,6 +310,7 @@ void user_options_prescan (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
 
     if (is_cache   == true) user_options->cache_path  = value;
     if (is_profile == true) user_options->profile_dir = value;
+    if (is_plugins == true) user_options->plugins_dir = value;
   }
 }
 
@@ -412,6 +415,7 @@ int user_options_getopt (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
       case IDX_RESTORE_FILE_PATH:         user_options->restore_file_path         = optarg;                          break;
       case IDX_CACHE_PATH:                user_options->cache_path                = optarg;                          break;
       case IDX_PROFILE_DIR:               user_options->profile_dir               = optarg;                          break;
+      case IDX_PLUGINS_DIR:               user_options->plugins_dir               = optarg;                          break;
       case IDX_STATUS:                    user_options->status                    = true;                            break;
       case IDX_STATUS_JSON:               user_options->status_json               = true;                            break;
       case IDX_PIPELINE_STATS:            user_options->pipeline_stats            = true;                            break;
@@ -2570,6 +2574,13 @@ int user_options_check_files (hashcat_ctx_t *hashcat_ctx)
   if (hc_path_read (folder_config->shared_dir) == false)
   {
     event_log_error (hashcat_ctx, "%s: %s", folder_config->shared_dir, strerror (errno));
+
+    return -1;
+  }
+
+  if (hc_path_read (folder_config->plugins_dir) == false)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", folder_config->plugins_dir, strerror (errno));
 
     return -1;
   }
