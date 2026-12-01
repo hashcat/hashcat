@@ -7,6 +7,7 @@
 #include "types.h"
 #include "memory.h"
 #include "locking.h"
+#include "secp256k1_comb.h"
 #include "thread.h"
 #include "timer.h"
 #include "tuningdb.h"
@@ -270,6 +271,7 @@ static const cl_mem_flags opencl_mem_flags[HC_DEV_BUF_CNT] =
   [HC_DEV_BUF_PCFG_POOL]      = CL_MEM_READ_ONLY,
   [HC_DEV_BUF_PCFG_WMAP]      = CL_MEM_READ_ONLY,
   [HC_DEV_BUF_SWEEP_BUF]      = CL_MEM_READ_ONLY,
+  [HC_DEV_BUF_GTABLE]         = CL_MEM_READ_ONLY,
 };
 
 #if defined (__APPLE__)
@@ -319,6 +321,7 @@ static const metalResourceStorageMode_t metal_storage_modes[HC_DEV_BUF_CNT] =
   [HC_DEV_BUF_PCFG_POOL]      = MTL_STORAGE_MODE_SHARED,
   [HC_DEV_BUF_PCFG_WMAP]      = MTL_STORAGE_MODE_SHARED,
   [HC_DEV_BUF_SWEEP_BUF]      = MTL_STORAGE_MODE_SHARED,
+  [HC_DEV_BUF_GTABLE]         = MTL_STORAGE_MODE_SHARED,
 };
 #endif // __APPLE__
 
@@ -15504,6 +15507,13 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     device_param->memory_hit_shared = false;
   }
 
+  // the comb table of the secp256k1 raw-key modes is identical for every device, build it once
+
+  if (hashconfig->opts_type & OPTS_TYPE_SECP256K1_GTABLE)
+  {
+    backend_ctx->secp256k1_gtable_host = secp256k1_comb_table_build ();
+  }
+
   for (int backend_devices_idx = 0; backend_devices_idx < backend_ctx->backend_devices_cnt; backend_devices_idx++)
   {
     /**
@@ -17359,6 +17369,16 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
       if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_SWEEP_BUF], 0, device_param->sweep_buf_host, (u64) live_cnt * sizeof (u32)) == -1) return -1;
     }
 
+    // modes multiplying the fixed secp256k1 base point get the comb table, built on the host
+    // with the emulated device arithmetic, uploaded once per device
+
+    if (hashconfig->opts_type & OPTS_TYPE_SECP256K1_GTABLE)
+    {
+      if (hc_dev_mem_alloc (hashcat_ctx, device_param, &device_param->d_buf[HC_DEV_BUF_GTABLE], HC_DEV_BUF_GTABLE, SECP256K1_COMB_TABLE_U32 * sizeof (u32), NULL) == -1) return -1;
+
+      if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_GTABLE], 0, backend_ctx->secp256k1_gtable_host, SECP256K1_COMB_TABLE_U32 * sizeof (u32)) == -1) return -1;
+    }
+
     // autotune grows this group of live salts, see autotune_sweep_group ()
 
     device_param->sweep_group_tuned = MIN (device_param->sweep_live_cnt, SWEEP_GROUP_FIRST);
@@ -17530,10 +17550,23 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     device_param->kernel_params[17] = hc_dev_kern_arg (device_param, HC_DEV_BUF_SALT_BUFS);
     device_param->kernel_params[18] = hc_dev_kern_arg (device_param, HC_DEV_BUF_ESALT_BUFS);
     device_param->kernel_params[19] = hc_dev_kern_arg (device_param, HC_DEV_BUF_RESULT);
+    // the extra0 slot has one owner: a mode that takes the comb table cannot run the salt sweep
+
+    if ((hashconfig->opts_type & OPTS_TYPE_SECP256K1_GTABLE) && (device_param->salt_sweep == true))
+    {
+      event_log_error (hashcat_ctx, "The secp256k1 comb table and the salt sweep both want the extra0 kernel buffer slot.");
+
+      return -1;
+    }
+
     // a device running the sweep reads the packed live salts through the extra0 slot; the sweep
     // modes so far have no extra buffer of their own
 
-    if (device_param->salt_sweep == true)
+    if (hashconfig->opts_type & OPTS_TYPE_SECP256K1_GTABLE)
+    {
+      device_param->kernel_params[20] = hc_dev_kern_arg (device_param, HC_DEV_BUF_GTABLE);
+    }
+    else if (device_param->salt_sweep == true)
     {
       device_param->kernel_params[20] = hc_dev_kern_arg (device_param, HC_DEV_BUF_SWEEP_BUF);
     }
@@ -19222,6 +19255,7 @@ void backend_session_destroy (hashcat_ctx_t *hashcat_ctx)
     hcfree (device_param->sweep_buf_host);
 
     device_param->sweep_buf_host = NULL;
+
     #ifdef WITH_BRAIN
     hcfree (device_param->brain_link_in_buf);
     hcfree (device_param->brain_link_out_buf);
@@ -19428,6 +19462,10 @@ void backend_session_destroy (hashcat_ctx_t *hashcat_ctx)
     device_param->brain_link_out_buf  = NULL;
     #endif
   }
+
+  hcfree (backend_ctx->secp256k1_gtable_host);
+
+  backend_ctx->secp256k1_gtable_host = NULL;
 }
 
 void backend_session_reset (hashcat_ctx_t *hashcat_ctx)

@@ -5,8 +5,6 @@
 
 //#define NEW_SIMD_CODE
 
-// #define SECP256K1_TMPS_TYPE CONSTANT_AS
-#define SECP256K1_TMPS_TYPE PRIVATE_AS
 
 #ifdef KERNEL_STATIC
 #include M2S(INCLUDE_PATH/inc_vendor.h)
@@ -74,10 +72,6 @@ KERNEL_FQ KERNEL_FA void m30905_mxx (KERN_ATTR_VECTOR ())
     if (is_valid_hex_32 (w[i]) == 0) return;
   }
 
-  secp256k1_t preG; // need to change SECP256K1_TMPS_TYPE above to: PRIVATE_AS
-
-  set_precomputed_basepoint_g (&preG);
-
   /**
    * loop
    */
@@ -139,7 +133,7 @@ KERNEL_FQ KERNEL_FA void m30905_mxx (KERN_ATTR_VECTOR ())
       prv_key[6] = tmp[1];
       prv_key[7] = tmp[0];
 
-      point_mul_xy (kx, ky, prv_key, &preG);
+      point_mul_g (kx, ky, prv_key, (GLOBAL_AS const u32 *) d_extra0_buf);
 
       for (u32 i = 0; i < 8; i++) kz[i] = 0;
 
@@ -228,10 +222,6 @@ KERNEL_FQ KERNEL_FA void m30905_sxx (KERN_ATTR_VECTOR ())
     if (is_valid_hex_32 (w[i]) == 0) return;
   }
 
-  secp256k1_t preG; // need to change SECP256K1_TMPS_TYPE above to: PRIVATE_AS
-
-  set_precomputed_basepoint_g (&preG);
-
   /**
    * loop
    */
@@ -293,7 +283,7 @@ KERNEL_FQ KERNEL_FA void m30905_sxx (KERN_ATTR_VECTOR ())
       prv_key[6] = tmp[1];
       prv_key[7] = tmp[0];
 
-      point_mul_xy (kx, ky, prv_key, &preG);
+      point_mul_g (kx, ky, prv_key, (GLOBAL_AS const u32 *) d_extra0_buf);
 
       for (u32 i = 0; i < 8; i++) kz[i] = 0;
 

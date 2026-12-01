@@ -2699,3 +2699,111 @@ DECLSPEC void set_precomputed_basepoint_g (PRIVATE_AS secp256k1_t *r)
   r->xy[94] = SECP256K1_G_PRE_COMPUTED_94;
   r->xy[95] = SECP256K1_G_PRE_COMPUTED_95;
 }
+
+// Fixed-base comb multiplication against the precomputed table of G, see
+// secp256k1_comb.h for the layout. The table is generated on the host with the
+// emulated copy of this file and uploaded once per device; kernels receive it
+// through the extra0 buffer slot. point_mul_xy () stays for arbitrary base
+// points.
+
+#ifdef SECP256K1_COMB_W
+
+// comb_g_digit () reads one limb past the scalar when the window does not divide 256
+
+#if (256 % SECP256K1_COMB_W) != 0
+#error SECP256K1_COMB_W must divide 256
+#endif
+
+// extract the SECP256K1_COMB_W-bit digit c of the 256-bit scalar k
+
+DECLSPEC u32 comb_g_digit (PRIVATE_AS const u32 *k, const u32 c)
+{
+  const u32 bit  = c * SECP256K1_COMB_W;
+  const u32 limb = bit >> 5;
+  const u32 off  = bit & 31;
+  const u32 mask = (1u << SECP256K1_COMB_W) - 1u;
+
+  u32 d = (k[limb] >> off) & mask;
+
+  if (off + SECP256K1_COMB_W > 32)
+  {
+    d |= (k[limb + 1] << (32 - off)) & mask;
+  }
+
+  return d;
+}
+
+DECLSPEC void point_mul_g (PRIVATE_AS u32 *x1, PRIVATE_AS u32 *y1, PRIVATE_AS const u32 *k, GLOBAL_AS const u32 *gtable)
+{
+  const u32 cols = (256 + SECP256K1_COMB_W - 1) / SECP256K1_COMB_W;
+  const u32 rows = (1u << SECP256K1_COMB_W) - 1u;
+
+  u32 z1[8] = { 0 };
+
+  u32 have = 0;
+
+  for (u32 c = 0; c < cols; c++)
+  {
+    const u32 d = comb_g_digit (k, c);
+
+    if (d == 0) continue;
+
+    GLOBAL_AS const u32 *pt = gtable + ((c * rows + (d - 1)) * 16);
+
+    u32 x2[8];
+    u32 y2[8];
+
+    for (u32 i = 0; i < 8; i++)
+    {
+      x2[i] = pt[i];
+      y2[i] = pt[8 + i];
+    }
+
+    if (have == 0)
+    {
+      for (u32 i = 0; i < 8; i++)
+      {
+        x1[i] = x2[i];
+        y1[i] = y2[i];
+      }
+
+      z1[0] = 1;
+
+      have = 1;
+    }
+    else
+    {
+      point_add (x1, y1, z1, x2, y2);
+    }
+  }
+
+  if (have == 0)
+  {
+    // k == 0 is not a valid private key; point_mul_xy () clamps this case to
+    // the base point G, so do the same to keep the observable behaviour
+
+    x1[0] = SECP256K1_G_PRE_COMPUTED_00;
+    x1[1] = SECP256K1_G_PRE_COMPUTED_01;
+    x1[2] = SECP256K1_G_PRE_COMPUTED_02;
+    x1[3] = SECP256K1_G_PRE_COMPUTED_03;
+    x1[4] = SECP256K1_G_PRE_COMPUTED_04;
+    x1[5] = SECP256K1_G_PRE_COMPUTED_05;
+    x1[6] = SECP256K1_G_PRE_COMPUTED_06;
+    x1[7] = SECP256K1_G_PRE_COMPUTED_07;
+
+    y1[0] = SECP256K1_G_PRE_COMPUTED_08;
+    y1[1] = SECP256K1_G_PRE_COMPUTED_09;
+    y1[2] = SECP256K1_G_PRE_COMPUTED_10;
+    y1[3] = SECP256K1_G_PRE_COMPUTED_11;
+    y1[4] = SECP256K1_G_PRE_COMPUTED_12;
+    y1[5] = SECP256K1_G_PRE_COMPUTED_13;
+    y1[6] = SECP256K1_G_PRE_COMPUTED_14;
+    y1[7] = SECP256K1_G_PRE_COMPUTED_15;
+
+    return;
+  }
+
+  point_to_affine (x1, y1, z1);
+}
+
+#endif // SECP256K1_COMB_W

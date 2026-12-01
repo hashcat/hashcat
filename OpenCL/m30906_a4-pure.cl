@@ -3,7 +3,6 @@
  * License.....: MIT
  */
 
-#define SECP256K1_TMPS_TYPE PRIVATE_AS
 
 #ifdef KERNEL_STATIC
 #include M2S(INCLUDE_PATH/inc_vendor.h)
@@ -43,13 +42,13 @@ DECLSPEC u32 hex_u32_to_u32 (PRIVATE_AS const u32 hex0, PRIVATE_AS const u32 hex
 
 typedef struct pcfg_hash_ctx
 {
-  secp256k1_t preG;
+  GLOBAL_AS const u32 *gtable; // comb table of G, bound from the extra0 buffer
 
 } pcfg_hash_ctx_t;
 
-DECLSPEC void pcfg_hash_init (PRIVATE_AS pcfg_hash_ctx_t *hc, MAYBE_UNUSED GLOBAL_AS const salt_t *salt_bufs, MAYBE_UNUSED const u32 salt_pos, MAYBE_UNUSED GLOBAL_AS const void *esalt_bufs, MAYBE_UNUSED GLOBAL_AS const digest_t *digests_buf, MAYBE_UNUSED const u32 digest_pos)
+DECLSPEC void pcfg_hash_init (MAYBE_UNUSED PRIVATE_AS pcfg_hash_ctx_t *hc, MAYBE_UNUSED GLOBAL_AS const salt_t *salt_bufs, MAYBE_UNUSED const u32 salt_pos, MAYBE_UNUSED GLOBAL_AS const void *esalt_bufs, MAYBE_UNUSED GLOBAL_AS const digest_t *digests_buf, MAYBE_UNUSED const u32 digest_pos)
 {
-  set_precomputed_basepoint_g (&hc->preG);
+  // gtable is bound by PCFG_HASH_SHARED_BIND
 }
 
 DECLSPEC void pcfg_hash_setup (MAYBE_UNUSED PRIVATE_AS pcfg_hash_ctx_t *hc, MAYBE_UNUSED PRIVATE_AS u32 *w, MAYBE_UNUSED const u32 pw_len)
@@ -94,7 +93,7 @@ DECLSPEC bool pcfg_hash (PRIVATE_AS const pcfg_hash_ctx_t *hc, PRIVATE_AS u32 *w
   u32 x[8] = { 0 };
   u32 y[8] = { 0 };
 
-  point_mul_xy (x, y, prv_key, &hc->preG);
+  point_mul_g (x, y, prv_key, hc->gtable);
 
   // to the address hash, by way of the P2SH redeem script wrapping the P2WPKH
 
@@ -122,6 +121,8 @@ DECLSPEC bool pcfg_hash_global (PRIVATE_AS const pcfg_hash_ctx_t *hc, GLOBAL_AS 
 
   return ok;
 }
+
+#define PCFG_HASH_SHARED_BIND(hc) (hc)->gtable = (GLOBAL_AS const u32 *) d_extra0_buf;
 
 #define PCFG_KERNEL_MXX m30906_mxx
 #define PCFG_KERNEL_SXX m30906_sxx

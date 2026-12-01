@@ -14,6 +14,8 @@
 
 #include "emu_inc_hash_base58.h"
 
+#include "secp256k1_comb.h"
+
 static const u32   ATTACK_EXEC       = ATTACK_EXEC_INSIDE_KERNEL;
 static const u32   DGST_POS0         = 0;
 static const u32   DGST_POS1         = 1;
@@ -27,13 +29,25 @@ static const u32   OPTI_TYPE         = OPTI_TYPE_NOT_SALTED;
 static const u64   OPTS_TYPE         = OPTS_TYPE_STOCK_MODULE
                                      | OPTS_TYPE_PT_BASE58
                                      | OPTS_TYPE_PT_GENERATE_LE
-                                     | OPTS_TYPE_COMBI_PURE_SWAP;
+                                     | OPTS_TYPE_COMBI_PURE_SWAP
+                                     | OPTS_TYPE_SECP256K1_GTABLE;
 static const u32   SALT_TYPE         = SALT_TYPE_NONE;
 static const char *ST_PASS           = "83b45ff8d85f37aafc05a8accd1f1cd5e50868b57e2ef0ef6f287bb4d8d17786";
 static const char *ST_HASH           = "3JqAMRQN3Gd6i8yV3Kw7v55RmFxW7iW2Aq";
 static const char *BENCHMARK_MASK    = "?h?h?h?h?h?h?h8d85f37aafc05a8accd1f1cd5e50868b57e2ef0ef6f287bb4d8d17786";
 
 #include "hooks_common.c"
+
+static char *module_jit_build_options (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra, MAYBE_UNUSED const hashes_t *hashes, MAYBE_UNUSED const hc_device_param_t *device_param)
+{
+  char *jit_build_options = NULL;
+
+  // the table the host uploads is built for this window, so the kernel must agree
+
+  hc_asprintf (&jit_build_options, "-D SECP256K1_COMB_W=%u", SECP256K1_COMB_W);
+
+  return jit_build_options;
+}
 
 static const char *module_benchmark_mask    (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra) { return BENCHMARK_MASK;  }
 
@@ -161,6 +175,7 @@ void module_init (module_ctx_t *module_ctx)
   module_ctx->module_benchmark_mask           = module_benchmark_mask;
   module_ctx->module_hash_decode              = module_hash_decode;
   module_ctx->module_hash_encode              = module_hash_encode;
+  module_ctx->module_jit_build_options        = module_jit_build_options;
   module_ctx->module_kernel_loops_max         = module_kernel_loops_max;
   module_ctx->module_pw_max                   = module_pw_max;
   module_ctx->module_pw_min                   = module_pw_min;
