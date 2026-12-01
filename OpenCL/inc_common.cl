@@ -1403,6 +1403,16 @@ DECLSPEC u64 hc_swap64_S (const u64 v)
   return r;
 }
 
+// These spell a byte align as a bit align, which does the same work with the count in a different
+// unit. v_alignbyte_b32 takes a byte count and masks it to two bits, v_alignbit_b32 takes a bit
+// count and masks it to five, and both extract 32 bits from {a, b} shifted right by that much, so a
+// count of n bytes is a count of n * 8 bits for every n.
+//
+// The reason to go the long way round is that LLVM 21.1.x, which some distributions build AMD's
+// OpenCL compiler against, segfaults in its AMDGPU branch relaxation pass on any module that
+// contains llvm.amdgcn.alignbyte and targets gfx10. That takes out every RDNA1 and RDNA2 card, and
+// llvm.amdgcn.alignbit compiles on the same targets.
+
 #if (defined IS_AMD || defined IS_HIP || defined IS_AMD_USE_OPENCL)
 
 DECLSPEC u32x hc_bytealign_be (const u32x a, const u32x b, const int c)
@@ -1410,35 +1420,35 @@ DECLSPEC u32x hc_bytealign_be (const u32x a, const u32x b, const int c)
   u32x r;
 
   #if VECT_SIZE == 1
-  r = __builtin_amdgcn_alignbyte (a, b, c);
+  r = __builtin_amdgcn_alignbit (a, b, c * 8);
   #endif
 
   #if VECT_SIZE >= 2
-  r.s0 = __builtin_amdgcn_alignbyte (a.s0, b.s0, c);
-  r.s1 = __builtin_amdgcn_alignbyte (a.s1, b.s1, c);
+  r.s0 = __builtin_amdgcn_alignbit (a.s0, b.s0, c * 8);
+  r.s1 = __builtin_amdgcn_alignbit (a.s1, b.s1, c * 8);
   #endif
 
   #if VECT_SIZE >= 4
-  r.s2 = __builtin_amdgcn_alignbyte (a.s2, b.s2, c);
-  r.s3 = __builtin_amdgcn_alignbyte (a.s3, b.s3, c);
+  r.s2 = __builtin_amdgcn_alignbit (a.s2, b.s2, c * 8);
+  r.s3 = __builtin_amdgcn_alignbit (a.s3, b.s3, c * 8);
   #endif
 
   #if VECT_SIZE >= 8
-  r.s4 = __builtin_amdgcn_alignbyte (a.s4, b.s4, c);
-  r.s5 = __builtin_amdgcn_alignbyte (a.s5, b.s5, c);
-  r.s6 = __builtin_amdgcn_alignbyte (a.s6, b.s6, c);
-  r.s7 = __builtin_amdgcn_alignbyte (a.s7, b.s7, c);
+  r.s4 = __builtin_amdgcn_alignbit (a.s4, b.s4, c * 8);
+  r.s5 = __builtin_amdgcn_alignbit (a.s5, b.s5, c * 8);
+  r.s6 = __builtin_amdgcn_alignbit (a.s6, b.s6, c * 8);
+  r.s7 = __builtin_amdgcn_alignbit (a.s7, b.s7, c * 8);
   #endif
 
   #if VECT_SIZE >= 16
-  r.s8 = __builtin_amdgcn_alignbyte (a.s8, b.s8, c);
-  r.s9 = __builtin_amdgcn_alignbyte (a.s9, b.s9, c);
-  r.sa = __builtin_amdgcn_alignbyte (a.sa, b.sa, c);
-  r.sb = __builtin_amdgcn_alignbyte (a.sb, b.sb, c);
-  r.sc = __builtin_amdgcn_alignbyte (a.sc, b.sc, c);
-  r.sd = __builtin_amdgcn_alignbyte (a.sd, b.sd, c);
-  r.se = __builtin_amdgcn_alignbyte (a.se, b.se, c);
-  r.sf = __builtin_amdgcn_alignbyte (a.sf, b.sf, c);
+  r.s8 = __builtin_amdgcn_alignbit (a.s8, b.s8, c * 8);
+  r.s9 = __builtin_amdgcn_alignbit (a.s9, b.s9, c * 8);
+  r.sa = __builtin_amdgcn_alignbit (a.sa, b.sa, c * 8);
+  r.sb = __builtin_amdgcn_alignbit (a.sb, b.sb, c * 8);
+  r.sc = __builtin_amdgcn_alignbit (a.sc, b.sc, c * 8);
+  r.sd = __builtin_amdgcn_alignbit (a.sd, b.sd, c * 8);
+  r.se = __builtin_amdgcn_alignbit (a.se, b.se, c * 8);
+  r.sf = __builtin_amdgcn_alignbit (a.sf, b.sf, c * 8);
   #endif
 
   return r;
@@ -1446,7 +1456,7 @@ DECLSPEC u32x hc_bytealign_be (const u32x a, const u32x b, const int c)
 
 DECLSPEC u32 hc_bytealign_be_S (const u32 a, const u32 b, const int c)
 {
-  return __builtin_amdgcn_alignbyte (a, b, c);
+  return __builtin_amdgcn_alignbit (a, b, c * 8);
 }
 
 DECLSPEC u32x hc_bytealign (const u32x a, const u32x b, const int c)
@@ -1456,35 +1466,35 @@ DECLSPEC u32x hc_bytealign (const u32x a, const u32x b, const int c)
   u32x r;
 
   #if VECT_SIZE == 1
-  r = (c_mod_4 == 0) ? b : __builtin_amdgcn_alignbyte (b, a, 4 - c_mod_4);
+  r = (c_mod_4 == 0) ? b : __builtin_amdgcn_alignbit (b, a, (4 - c_mod_4) * 8);
   #endif
 
   #if VECT_SIZE >= 2
-  r.s0 = (c_mod_4 == 0) ? b.s0 : __builtin_amdgcn_alignbyte (b.s0, a.s0, 4 - c_mod_4);
-  r.s1 = (c_mod_4 == 0) ? b.s1 : __builtin_amdgcn_alignbyte (b.s1, a.s1, 4 - c_mod_4);
+  r.s0 = (c_mod_4 == 0) ? b.s0 : __builtin_amdgcn_alignbit (b.s0, a.s0, (4 - c_mod_4) * 8);
+  r.s1 = (c_mod_4 == 0) ? b.s1 : __builtin_amdgcn_alignbit (b.s1, a.s1, (4 - c_mod_4) * 8);
   #endif
 
   #if VECT_SIZE >= 4
-  r.s2 = (c_mod_4 == 0) ? b.s2 : __builtin_amdgcn_alignbyte (b.s2, a.s2, 4 - c_mod_4);
-  r.s3 = (c_mod_4 == 0) ? b.s3 : __builtin_amdgcn_alignbyte (b.s3, a.s3, 4 - c_mod_4);
+  r.s2 = (c_mod_4 == 0) ? b.s2 : __builtin_amdgcn_alignbit (b.s2, a.s2, (4 - c_mod_4) * 8);
+  r.s3 = (c_mod_4 == 0) ? b.s3 : __builtin_amdgcn_alignbit (b.s3, a.s3, (4 - c_mod_4) * 8);
   #endif
 
   #if VECT_SIZE >= 8
-  r.s4 = (c_mod_4 == 0) ? b.s4 : __builtin_amdgcn_alignbyte (b.s4, a.s4, 4 - c_mod_4);
-  r.s5 = (c_mod_4 == 0) ? b.s5 : __builtin_amdgcn_alignbyte (b.s5, a.s5, 4 - c_mod_4);
-  r.s6 = (c_mod_4 == 0) ? b.s6 : __builtin_amdgcn_alignbyte (b.s6, a.s6, 4 - c_mod_4);
-  r.s7 = (c_mod_4 == 0) ? b.s7 : __builtin_amdgcn_alignbyte (b.s7, a.s7, 4 - c_mod_4);
+  r.s4 = (c_mod_4 == 0) ? b.s4 : __builtin_amdgcn_alignbit (b.s4, a.s4, (4 - c_mod_4) * 8);
+  r.s5 = (c_mod_4 == 0) ? b.s5 : __builtin_amdgcn_alignbit (b.s5, a.s5, (4 - c_mod_4) * 8);
+  r.s6 = (c_mod_4 == 0) ? b.s6 : __builtin_amdgcn_alignbit (b.s6, a.s6, (4 - c_mod_4) * 8);
+  r.s7 = (c_mod_4 == 0) ? b.s7 : __builtin_amdgcn_alignbit (b.s7, a.s7, (4 - c_mod_4) * 8);
   #endif
 
   #if VECT_SIZE >= 16
-  r.s8 = (c_mod_4 == 0) ? b.s8 : __builtin_amdgcn_alignbyte (b.s8, a.s8, 4 - c_mod_4);
-  r.s9 = (c_mod_4 == 0) ? b.s9 : __builtin_amdgcn_alignbyte (b.s9, a.s9, 4 - c_mod_4);
-  r.sa = (c_mod_4 == 0) ? b.sa : __builtin_amdgcn_alignbyte (b.sa, a.sa, 4 - c_mod_4);
-  r.sb = (c_mod_4 == 0) ? b.sb : __builtin_amdgcn_alignbyte (b.sb, a.sb, 4 - c_mod_4);
-  r.sc = (c_mod_4 == 0) ? b.sc : __builtin_amdgcn_alignbyte (b.sc, a.sc, 4 - c_mod_4);
-  r.sd = (c_mod_4 == 0) ? b.sd : __builtin_amdgcn_alignbyte (b.sd, a.sd, 4 - c_mod_4);
-  r.se = (c_mod_4 == 0) ? b.se : __builtin_amdgcn_alignbyte (b.se, a.se, 4 - c_mod_4);
-  r.sf = (c_mod_4 == 0) ? b.sf : __builtin_amdgcn_alignbyte (b.sf, a.sf, 4 - c_mod_4);
+  r.s8 = (c_mod_4 == 0) ? b.s8 : __builtin_amdgcn_alignbit (b.s8, a.s8, (4 - c_mod_4) * 8);
+  r.s9 = (c_mod_4 == 0) ? b.s9 : __builtin_amdgcn_alignbit (b.s9, a.s9, (4 - c_mod_4) * 8);
+  r.sa = (c_mod_4 == 0) ? b.sa : __builtin_amdgcn_alignbit (b.sa, a.sa, (4 - c_mod_4) * 8);
+  r.sb = (c_mod_4 == 0) ? b.sb : __builtin_amdgcn_alignbit (b.sb, a.sb, (4 - c_mod_4) * 8);
+  r.sc = (c_mod_4 == 0) ? b.sc : __builtin_amdgcn_alignbit (b.sc, a.sc, (4 - c_mod_4) * 8);
+  r.sd = (c_mod_4 == 0) ? b.sd : __builtin_amdgcn_alignbit (b.sd, a.sd, (4 - c_mod_4) * 8);
+  r.se = (c_mod_4 == 0) ? b.se : __builtin_amdgcn_alignbit (b.se, a.se, (4 - c_mod_4) * 8);
+  r.sf = (c_mod_4 == 0) ? b.sf : __builtin_amdgcn_alignbit (b.sf, a.sf, (4 - c_mod_4) * 8);
   #endif
 
   return r;
@@ -1494,7 +1504,7 @@ DECLSPEC u32 hc_bytealign_S (const u32 a, const u32 b, const int c)
 {
   const int c_mod_4 = c & 3;
 
-  return (c_mod_4 == 0) ? b : __builtin_amdgcn_alignbyte (b, a, 4 - c_mod_4);
+  return (c_mod_4 == 0) ? b : __builtin_amdgcn_alignbit (b, a, (4 - c_mod_4) * 8);
 }
 
 #endif
