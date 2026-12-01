@@ -2341,11 +2341,11 @@ typedef struct pw_idx
 
 // The fewest waves a cell is given, whatever its rectangle.
 //
-// A cell that reaches one candidate needs one lane, so a floor wastes the rest of the wave. Removing
-// it is worse: what those idle work items buy is launch size, and the autotuner cannot make that up
-// because a base word's cost in work items falls by an order of magnitude without them.
+// A cell that reaches one candidate needs one lane, so any floor above one wave leaves the rest of
+// its waves with nothing to do. A floor of one is faster for PCFG and the table attack, whose cells
+// are small, and makes no measurable difference to the other feeds.
 
-#define PCFG_DEV_FLOOR (PCFG_DEV_LANES / PCFG_DEV_WARP)
+#define PCFG_DEV_FLOOR 1
 
 // The largest work group the device engine's kernels are built for. They keep one odometer per work
 // item in shared memory and one cell descriptor per group of lanes, and both are sized by this, so the

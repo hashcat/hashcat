@@ -18,6 +18,15 @@
 #define SHA1_F2o(x,y,z) (SHA1_F2 ((x), (y), (z)))
 #endif
 
+#ifdef HC_FMA_ONE
+#define SHA1_STEP_S(f,a,b,c,d,e,x)    \
+{                                     \
+  e  = hc_add3_S (e, K, f (b, c, d)); \
+  e  = ((x) * HC_FMA_ONE) + e;        \
+  e += hc_rotl32_S (a,  5u);          \
+  b  = hc_rotl32_S (b, 30u);          \
+}
+#else
 #define SHA1_STEP_S(f,a,b,c,d,e,x)    \
 {                                     \
   e += K;                             \
@@ -25,6 +34,7 @@
   e += hc_rotl32_S (a,  5u);          \
   b  = hc_rotl32_S (b, 30u);          \
 }
+#endif
 
 #define SHA1_STEP(f,a,b,c,d,e,x)    \
 {                                   \

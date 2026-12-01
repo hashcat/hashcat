@@ -29,6 +29,16 @@
 #define SHA256_F1o(x,y,z) (SHA256_F1 ((x), (y), (z)))
 #endif
 
+#ifdef HC_FMA_ONE
+#define SHA256_STEP_S(F0,F1,a,b,c,d,e,f,g,h,x,K)  \
+{                                                 \
+  h = ((x) * HC_FMA_ONE) + h;                     \
+  h = hc_add3_S (h, K, F1 (e,f,g));               \
+  h = (SHA256_S3_S (e) * HC_FMA_ONE) + h;         \
+  d = (h * HC_FMA_ONE) + d;                       \
+  h = hc_add3_S (h, SHA256_S2_S (a), F0 (a,b,c)); \
+}
+#else
 #define SHA256_STEP_S(F0,F1,a,b,c,d,e,f,g,h,x,K)  \
 {                                                 \
   h = hc_add3_S (h, K, x);                        \
@@ -36,8 +46,13 @@
   d += h;                                         \
   h = hc_add3_S (h, SHA256_S2_S (a), F0 (a,b,c)); \
 }
+#endif
 
+#ifdef HC_FMA_ONE
+#define SHA256_EXPAND_S(x,y,z,w) ((SHA256_S1_S (x) * HC_FMA_ONE) + hc_add3_S (y, SHA256_S0_S (z), w))
+#else
 #define SHA256_EXPAND_S(x,y,z,w) (SHA256_S1_S (x) + y + SHA256_S0_S (z) + w)
+#endif
 
 #define SHA256_STEP(F0,F1,a,b,c,d,e,f,g,h,x,K)    \
 {                                                 \

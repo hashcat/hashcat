@@ -296,6 +296,17 @@ using namespace metal;
 #define USE_BITSELECT
 #endif
 
+// A 1 the compiler cannot see as one. From Volta on, NVIDIA runs an integer multiply-add on the FMA
+// pipe and the other integer instructions on the ALU pipe, so a hash built from adds, logic and
+// rotates keeps the ALU pipe busy and leaves the FMA pipe idle. An add written as x * HC_FMA_ONE + y
+// moves to the FMA pipe. Every grid hashcat launches is one dimensional, so gridDim.y is 1. A grid
+// with a second dimension, launched by hashcat or by a plugin through hc_cuLaunchKernel (), would
+// make every hash step that uses this compute a wrong result.
+
+#if defined IS_CUDA && (CUDA_ARCH >= 700)
+#define HC_FMA_ONE ((u32) gridDim.y)
+#endif
+
 #ifdef IS_HIP
 #define USE_BITSELECT
 #endif

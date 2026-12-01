@@ -22,12 +22,21 @@
 #define MD4_Go(x,y,z)   (MD4_G((x), (y), (z)))
 #endif
 
+#ifdef HC_FMA_ONE
+#define MD4_STEP_S(f,a,b,c,d,x,K,s)   \
+{                                     \
+  a  = hc_add3_S (a, K, f (b, c, d)); \
+  a  = ((x) * HC_FMA_ONE) + a;        \
+  a  = hc_rotl32_S (a, s);            \
+}
+#else
 #define MD4_STEP_S(f,a,b,c,d,x,K,s)   \
 {                                     \
   a += K;                             \
   a  = hc_add3_S (a, x, f (b, c, d)); \
   a  = hc_rotl32_S (a, s);            \
 }
+#endif
 
 #define MD4_STEP(f,a,b,c,d,x,K,s)     \
 {                                     \

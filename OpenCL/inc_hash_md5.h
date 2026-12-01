@@ -26,6 +26,15 @@
 #define MD5_Go(x,y,z)   (MD5_G((x), (y), (z)))
 #endif
 
+#ifdef HC_FMA_ONE
+#define MD5_STEP_S(f,a,b,c,d,x,K,s)   \
+{                                     \
+  a  = hc_add3_S (a, K, f (b, c, d)); \
+  a  = ((x) * HC_FMA_ONE) + a;        \
+  a  = hc_rotl32_S (a, s);            \
+  a += b;                             \
+}
+#else
 #define MD5_STEP_S(f,a,b,c,d,x,K,s)   \
 {                                     \
   a += K;                             \
@@ -33,6 +42,7 @@
   a  = hc_rotl32_S (a, s);            \
   a += b;                             \
 }
+#endif
 
 #define MD5_STEP(f,a,b,c,d,x,K,s)   \
 {                                   \
