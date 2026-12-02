@@ -188,9 +188,9 @@ endif
 ## Do not modify
 ##
 
-MODULE_INTERFACE_VERSION := 810
-BRIDGE_INTERFACE_VERSION := 810
-FEEDS_INTERFACE_VERSION  := 810
+MODULE_INTERFACE_VERSION := 820
+BRIDGE_INTERFACE_VERSION := 820
+FEEDS_INTERFACE_VERSION  := 820
 
 ##
 ## Toolchains
@@ -365,7 +365,7 @@ DEPS_SSE2NEON           := deps/sse2neon
 ## to MODULE_INTERFACE_VERSION, by the name of a symbol it requires rather than by the file name.
 ##
 
-HASHCAT_LIBRARY_VERSION := 8.1
+HASHCAT_LIBRARY_VERSION := 8.2
 
 HASHCAT_FRONTEND        := hashcat
 HASHCAT_LIBRARY_NATIVE  := libhashcat.so.$(HASHCAT_LIBRARY_VERSION)
