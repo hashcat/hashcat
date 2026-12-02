@@ -15619,6 +15619,33 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
       }
     }
 
+    // What the fixed buffers will come to, for a module that sizes its launch in the tuning-db block
+    // below. See the comment on size_fixed_pre in include/types.h for why this is summed twice and
+    // where the two can differ.
+
+    {
+      const u32 aligned_rules_pre = MAX (MAX (straight_ctx->kernel_rules_cnt, hashconfig->kernel_loops_min), KERNEL_RULES);
+
+      const bool css_in_use_pre = (user_options_extra->attack_kern != ATTACK_KERN_STRAIGHT) ? true : false;
+
+      const u32 markov_css_cnt_pre = (mask_ctx->enabled == true) ? mask_ctx->sp_pw_max_used * CHARSIZ : 0;
+
+      device_param->size_fixed_pre
+        = (bitmap_ctx->bitmap_size * 8)
+        + ((u64) hashes->digests_cnt * sizeof (plain_t))
+        + ((u64) hashes->digests_cnt * (u64) hashconfig->dgst_size)
+        + ((u64) hashes->digests_cnt * sizeof (u32))
+        + ((u64) hashes->salts_cnt   * sizeof (salt_t))
+        + ((u64) hashes->digests_cnt * hashconfig->esalt_size)
+        + sizeof (u32)
+        + ((u64) aligned_rules_pre * sizeof (kernel_rule_t))
+        + ((u64) KERNEL_RULES      * sizeof (kernel_rule_t))
+        + ((css_in_use_pre == true) ? SP_PW_MAX * sizeof (cs_t) : 4)
+        + (((css_in_use_pre == true) && (markov_css_cnt_pre > 0)) ? markov_css_cnt_pre * sizeof (cs_t) : 4)
+        + (32 * sizeof (bs_word_t))
+        + sizeof (kernel_param_t);
+    }
+
     /**
      * tuning db
      */

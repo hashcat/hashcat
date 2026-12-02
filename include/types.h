@@ -2138,6 +2138,19 @@ typedef struct hc_device_param
 
   u64  size_fixed;
 
+  // The same buffers as size_fixed, summed before the tuning-db block rather than before the extra
+  // buffer hook, for a module that sizes its launch in that block. size_fixed is not set yet there:
+  // backend.c fills it hundreds of lines later, and a module that read it would budget against zero
+  // and then be handed a launch the memory cannot serve.
+  //
+  // It is a second field rather than the same one moved, because the rules term can only be
+  // approximate this early. aligned_rules_cnt takes the larger of the rule count and
+  // kernel_loops_min, and the tuning db has not been read yet, so this uses the module's own
+  // kernel_loops_min. The two differ only where a tuning-db row raises that above the rule count,
+  // which is a ruleset small enough not to bind.
+
+  u64  size_fixed_pre;
+
   u64  extra_buffer_size;
 
   #ifdef WITH_BRAIN

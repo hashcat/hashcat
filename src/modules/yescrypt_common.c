@@ -655,6 +655,64 @@ static u64 yescrypt_size_per_accel (const hashes_t *hashes)
   return size_per_accel;
 }
 
+// The memory a device's V buffers may take. scrypt_available_mem () is the same figure for the
+// scrypt helper. What is different here is where it is read: this helper decides the candidate count
+// in the tuning-db block, and backend.c then hands the extra buffer out per work item as the size
+// the hook returns divided by kernel_accel_max. So the count the block writes is the only lever on
+// the V memory, and the budget has to know the fixed buffers at that point. size_fixed_pre is what
+// backend.c sums for exactly that, and both callers here read it, so the seed and the enumeration
+// cannot disagree. They did in the first attempt at this, and every candidate got a slot shorter
+// than its V.
+//
+// host_mem is the backend's per-device host reserve. Only the tuning-db block can work it out, since
+// it alone is handed the device count, so the enumeration passes zero as the scrypt helper does. On
+// a device that shares its memory with the host the seed is therefore the lower of the two, and the
+// enumeration never goes above the seed.
+
+static u64 yescrypt_available_mem (const u32 scrypt_r, const hc_device_param_t *device_param, const u64 host_mem)
+{
+  const u64 device_mem = (device_param->device_available_mem > host_mem) ? device_param->device_available_mem - host_mem : 0;
+
+  const u64 fixed_mem = (128ULL * 1024 * 1024) + device_param->size_fixed_pre;
+
+  const u64 usable_mem = MIN (device_mem, (device_param->device_maxmem_alloc * 4));
+
+  // a device that reports less than the reserve would underflow this on a u64, and the accel
+  // computed from the wrapped value asks for far more memory than the device has
+
+  const u64 available_mem = (usable_mem > fixed_mem) ? usable_mem - fixed_mem : 0;
+
+  // The init and comp kernels keep the 128r byte state in private memory, and it spills. The runtime
+  // allocates that scratch at the first launch, after the V buffers, and sizes it for
+  // device_maxworkgroup_size work items on every processor rather than for our launch. spill_mem in
+  // scrypt_common.c makes the same assumption.
+  //
+  // Two copies of the state plus 2048 bytes stood here, and it is short where it matters most. What
+  // an RTX 4090 reports per work item, against what that gave:
+  //
+  //     r    N       two copies   reported
+  //     4    8192    3072         1424
+  //     4    65536   3072         1688
+  //     8    8192    4096         1504
+  //     8    65536   4096         2888
+  //     16   8192    6144         4496
+  //     16   65536   6144         5384
+  //     32   8192    10240        12968
+  //     32   65536   10240        12968
+  //
+  // It does not scale with r the way two copies of the state do, because past r=16 the state no
+  // longer sits in registers. A third copy covers every one of those, 14336 bytes against 12968 at
+  // r=32, and the room it leaves at a smaller r costs about one percent of a 24 GB card. Under the
+  // two copy figure a launch at N=65536 and r=32 died in cuLaunchKernel(): out of memory on this
+  // card with nothing but the hash to hold.
+
+  const u64 spill_mem = ((3ULL * 128 * scrypt_r) + 2048) * device_param->device_processors * device_param->device_maxworkgroup_size;
+
+  const u64 spill_free = (available_mem > spill_mem) ? available_mem - spill_mem : 0;
+
+  return spill_free;
+}
+
 char *yescrypt_module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra, const backend_ctx_t *backend_ctx, MAYBE_UNUSED const hashes_t *hashes, const u32 device_id, const u32 kernel_accel_user)
 {
   hc_device_param_t *device_param = &backend_ctx->devices_param[device_id];
@@ -669,35 +727,13 @@ char *yescrypt_module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *has
 
   const u32 device_processors = device_param->device_processors;
 
+  const u32 scrypt_r = (hashes->salts_buf[0].scrypt_r == 0) ? hashes->st_salts_buf[0].scrypt_r : hashes->salts_buf[0].scrypt_r;
+
   // Unified memory must also leave room for the backend's per-device host reserve.
 
   const u64 host_mem = (device_param->device_host_unified_memory == 1) ? BACKEND_HOST_MEM_RESERVE / backend_ctx->backend_devices_active : 0;
 
-  const u64 device_mem = (device_param->device_available_mem > host_mem) ? device_param->device_available_mem - host_mem : 0;
-
-  const u64 fixed_mem = (128ULL * 1024 * 1024);
-
-  const u64 usable_mem = MIN (device_mem, (device_param->device_maxmem_alloc * 4));
-
-  // a device that reports less than the reserve would underflow this on a u64, and the accel
-  // computed from the wrapped value asks for far more memory than the device has
-
-  const u64 available_mem = (usable_mem > fixed_mem) ? usable_mem - fixed_mem : 0;
-
-  // The init and comp kernels keep the 128r byte state twice in private memory, and it spills. On an
-  // RTX 4090 the comp kernel's stack is 1696, 4704 and 8800 bytes per work item at r=8, 16 and 32. The
-  // runtime allocates that scratch at the first launch, after the V buffers, and sizes it for
-  // device_maxworkgroup_size work items on every processor rather than for our launch. spill_mem in
-  // scrypt_common.c makes the same assumption. On the 4090 at r=32 the launches ran with 1085 MiB left
-  // and failed with 1052 MiB, where that model gives 1100 MiB. The 2048 bytes on top of the two states
-  // cover the rest of the stack with room to spare, since the stack differs between compilers and
-  // architectures.
-
-  const u32 scrypt_r = (hashes->salts_buf[0].scrypt_r == 0) ? hashes->st_salts_buf[0].scrypt_r : hashes->salts_buf[0].scrypt_r;
-
-  const u64 spill_mem = ((2ULL * 128 * scrypt_r) + 2048) * device_processors * device_param->device_maxworkgroup_size;
-
-  const u64 spill_free = (available_mem > spill_mem) ? available_mem - spill_mem : 0;
+  const u64 spill_free = yescrypt_available_mem (scrypt_r, device_param, host_mem);
 
   u32 kernel_accel_new;
 
@@ -707,16 +743,14 @@ char *yescrypt_module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *has
   }
   else
   {
-    kernel_accel_new = (u32) (available_mem / size_per_accel);
+    kernel_accel_new = (u32) (spill_free / size_per_accel);
 
-    // there is no TMTO to fall back on here, so leave a margin rather than trying to reclaim it later
+    // The margin stays. The spill reserve above is a model of what the runtime allocates at the
+    // first launch, after the V buffers, and it is a model: what it leaves out is not a buffer
+    // anyone sized, so nothing further down can give it back and the launch fails with out of
+    // memory. Measured by removing it, where an RTX 4090 lost every run at N=65536 and above.
 
     kernel_accel_new = (kernel_accel_new * 94) / 100;
-
-    // The margin has to hold the spill scratch as well, and on a card with many processors for its
-    // memory it does not.
-
-    kernel_accel_new = MIN (kernel_accel_new, (u32) (spill_free / size_per_accel));
 
     kernel_accel_new = MIN (kernel_accel_new, YESCRYPT_ACCEL_MAX);
 
