@@ -2131,6 +2131,13 @@ typedef struct hc_device_param
   u64  size_tm;
   u64  size_kernel_params;
 
+  // What backend.c has sized for itself by the time it calls module_extra_buffer_size (), so a
+  // module fitting its own buffer to the device can see what is already spoken for. The ruleset is
+  // the term that dwarfs the rest, since a rule on the device is 128 bytes. The salt sweep buffer is
+  // not in it, because backend.c sizes that one further down.
+
+  u64  size_fixed;
+
   u64  extra_buffer_size;
 
   #ifdef WITH_BRAIN

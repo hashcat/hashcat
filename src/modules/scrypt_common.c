@@ -167,7 +167,12 @@ static u64 scrypt_available_mem (const u32 scrypt_r, const hc_device_param_t *de
 
   const u64 runtime_mem = MAX ((u64) 256 * 1024 * 1024, device_param->device_global_mem / 48);
 
-  const u64 reserve_mem = fixed_mem + spill_mem + runtime_mem;
+  // The buffers hashcat sizes for itself come off the top as well. Without them the V buffers and
+  // those buffers claim the same memory, and a large ruleset then puts the total past the card: a
+  // rule on the device is 128 bytes, so 25 million of them take 3 GiB, which is more than this whole
+  // reserve holds.
+
+  const u64 reserve_mem = fixed_mem + spill_mem + runtime_mem + device_param->size_fixed;
 
   const u64 usable_mem = MIN (device_param->device_available_mem, (device_param->device_maxmem_alloc * 4));
 

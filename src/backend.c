@@ -16384,6 +16384,29 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     device_param->size_st_salts   = size_st_salts;
     device_param->size_st_esalts  = size_st_esalts;
 
+    // A module that fits its own buffer to the device memory has to know what is already spoken for,
+    // or both sizings claim the same memory and the fixed total below goes past the card. size_sweep
+    // is left out rather than moved up, because it is a few bytes per salt and it is sized where the
+    // hashlist buffers are.
+
+    device_param->size_fixed
+      = (bitmap_ctx->bitmap_size * 8)
+      + size_plains
+      + size_digests
+      + size_shown
+      + size_salts
+      + size_results
+      + size_st_digests
+      + size_st_salts
+      + size_st_esalts
+      + size_esalts
+      + size_markov_css
+      + size_root_css
+      + size_rules
+      + size_rules_c
+      + size_tm
+      + size_kernel_params;
+
     // extra buffer
 
     u64 size_extra_buffer1 = 4096;
@@ -17241,34 +17264,12 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
      */
 
     const u64 size_total_fixed
-      = bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + bitmap_ctx->bitmap_size
-      + size_plains
-      + size_digests
-      + size_shown
-      + size_salts
+      = device_param->size_fixed
       + size_sweep
-      + size_results
       + size_extra_buffer1
       + size_extra_buffer2
       + size_extra_buffer3
-      + size_extra_buffer4
-      + size_st_digests
-      + size_st_salts
-      + size_st_esalts
-      + size_esalts
-      + size_markov_css
-      + size_root_css
-      + size_rules
-      + size_rules_c
-      + size_tm
-      + size_kernel_params;
+      + size_extra_buffer4;
 
     if (size_total_fixed > device_param->device_available_mem)
     {

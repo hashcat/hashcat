@@ -1738,7 +1738,7 @@ static double autotune_variant_rate (hashcat_ctx_t *hashcat_ctx, hc_device_param
   return rate;
 }
 
-static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 kernel_loops, const u32 kernel_threads, const u32 kernel_threads_max, const u32 kernel_power_max, u32 *kernel_accel)
+static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 kernel_loops, const u32 kernel_threads, const u32 kernel_threads_max, const u32 kernel_power_max, u32 *kernel_accel, bool *kernel_accel_timed)
 {
   const hashconfig_t         *hashconfig         = hashcat_ctx->hashconfig;
   const hashes_t             *hashes             = hashcat_ctx->hashes;
@@ -1752,9 +1752,20 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
 
   const u32 variants_cnt = module_ctx->module_tune_variants (hashconfig, user_options, user_options_extra, hashes, device_param, variants, TUNE_VARIANTS_MAX);
 
-  // one way needs no timing, and backend.c has already set it
+  if (variants_cnt == 0) return 0;
 
-  if (variants_cnt < 2) return 0;
+  // One way needs no timing, but its count still has to be the one that runs. backend.c sets the
+  // way from variants[0] and leaves the count at the tuning-db pin, while the buffers were sized for
+  // the list. A module whose tuning-db block cannot yet see the backend's own buffers pins more than
+  // its list holds, and launching the pin then writes past the parts. The warmup below still runs,
+  // because nothing has been timed.
+
+  if (variants_cnt == 1)
+  {
+    *kernel_accel = variants[0].kernel_accel;
+
+    return 0;
+  }
 
   // The loop kernel of the first phase the variants govern is what gets timed, and the init kernels
   // up to that phase run first so that it starts from the state they hand it.
@@ -1917,6 +1928,8 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
   device_param->kernel_loop_lanes        = variants[pick].loop_lanes;
 
   *kernel_accel = variants[pick].kernel_accel;
+
+  *kernel_accel_timed = true;
 
   return 0;
 }
@@ -2124,9 +2137,10 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
   device_param->at_rc = -7;
 
-  u32 variant_accel = 0;
+  u32  variant_accel = 0;
+  bool variant_timed = false;
 
-  if (autotune_variants (hashcat_ctx, device_param, kernel_loops, kernel_threads, kernel_threads_max, kernel_power_max, &variant_accel) == -1) return -1;
+  if (autotune_variants (hashcat_ctx, device_param, kernel_loops, kernel_threads, kernel_threads_max, kernel_power_max, &variant_accel, &variant_timed) == -1) return -1;
 
   if (variant_accel > 0)
   {
@@ -2159,9 +2173,10 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
     // A unit the bridge sized is not warmed up either. Its launches go to the bridge's hardware, which
     // has no kernel cache to fill, and at a high iteration count each of the four is a full launch.
-    // Nor is a way autotune_variants () picked: it has just timed the loop kernel in that way.
+    // Nor is a way autotune_variants () timed: it has just run the loop kernel in that way. A way it
+    // adopted without timing, which is the single way case, still needs the warmup.
 
-    if ((hashconfig->warmup_disable == false) && (bridge_fixed == false) && (variant_accel == 0))
+    if ((hashconfig->warmup_disable == false) && (bridge_fixed == false) && (variant_timed == false))
     {
       try_run (hashcat_ctx, device_param, kernel_accel, kernel_loops, kernel_threads);
       try_run (hashcat_ctx, device_param, kernel_accel, kernel_loops, kernel_threads);
