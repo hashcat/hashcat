@@ -713,6 +713,7 @@ int outfile_init (hashcat_ctx_t *hashcat_ctx)
   outfile_ctx->outfile_autohex = user_options->outfile_autohex;
   outfile_ctx->outfile_json    = user_options->outfile_json;
   outfile_ctx->is_fifo         = false;
+  outfile_ctx->write_failed    = false;
 
   // without -o the results go to stdout and there is no path to look at
 
@@ -757,15 +758,19 @@ void outfile_batch_begin (hashcat_ctx_t *hashcat_ctx)
   outfile_ctx->batch_depth++;
 }
 
-void outfile_batch_end (hashcat_ctx_t *hashcat_ctx)
+int outfile_batch_end (hashcat_ctx_t *hashcat_ctx)
 {
   outfile_ctx_t *outfile_ctx = hashcat_ctx->outfile_ctx;
 
-  if (outfile_ctx->batch_depth == 0) return;
+  if (outfile_ctx->batch_depth == 0) return 0;
 
   outfile_ctx->batch_depth--;
 
-  if (outfile_ctx->batch_depth == 0) outfile_write_close (hashcat_ctx);
+  if (outfile_ctx->batch_depth > 0) return 0;
+
+  const int rc = outfile_write_close (hashcat_ctx);
+
+  return rc;
 }
 
 int outfile_write_open (hashcat_ctx_t *hashcat_ctx)
@@ -800,27 +805,58 @@ int outfile_write_open (hashcat_ctx_t *hashcat_ctx)
   return 0;
 }
 
-void outfile_write_close (hashcat_ctx_t *hashcat_ctx)
+// A line that cannot be written is lost, because a cracked hash goes to the terminal only when there
+// is no outfile, so a failed write ends the run with an error rather than letting it report success.
+// The file is named once, however many writes fail after the first.
+
+static int outfile_write_failed (hashcat_ctx_t *hashcat_ctx, const int err)
 {
   outfile_ctx_t *outfile_ctx = hashcat_ctx->outfile_ctx;
 
-  if (outfile_ctx->fp.pfp == NULL) return;
+  if (outfile_ctx->write_failed == false)
+  {
+    const char *reason = (err == 0) ? "Write error" : strerror (err);
+
+    event_log_error (hashcat_ctx, "%s: %s", outfile_ctx->filename, reason);
+  }
+
+  outfile_ctx->write_failed = true;
+
+  return -1;
+}
+
+int outfile_write_close (hashcat_ctx_t *hashcat_ctx)
+{
+  outfile_ctx_t *outfile_ctx = hashcat_ctx->outfile_ctx;
+
+  if (outfile_ctx->fp.pfp == NULL) return 0;
 
   // a batch closes it, not the write inside one
 
-  if (outfile_ctx->batch_depth > 0) return;
+  if (outfile_ctx->batch_depth > 0) return 0;
 
-  if (outfile_ctx->is_fifo == true)
-  {
-    hc_fflush (&outfile_ctx->fp);
-    return;
-  }
+  // the lines since the last flush were only buffered, so a full disk shows here, and the error stays
+  // set on the handle when an earlier write failed
+
+  errno = 0;
 
   hc_fflush (&outfile_ctx->fp);
 
+  const int err = errno;
+
+  int rc = 0;
+
+  if (hc_ferror (&outfile_ctx->fp) != 0) rc = outfile_write_failed (hashcat_ctx, err);
+
+  if (outfile_ctx->is_fifo == true) return rc;
+
   hc_unlockfile_warn (hashcat_ctx, &outfile_ctx->fp, outfile_ctx->filename, &outfile_ctx->lock_warned);
 
-  hc_fclose (&outfile_ctx->fp);
+  errno = 0;
+
+  if (hc_fclose (&outfile_ctx->fp) == -1) rc = outfile_write_failed (hashcat_ctx, errno);
+
+  return rc;
 }
 
 // The bounded appenders these used to define now live in src/shared.c, because potfile.c builds the

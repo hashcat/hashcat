@@ -2974,6 +2974,7 @@ typedef struct outfile_ctx
   bool    outfile_json;
   bool    is_fifo;
   bool    lock_warned;
+  bool    write_failed;
 
   char   *filename;
 
@@ -2998,6 +2999,7 @@ typedef struct potfile_ctx
 
   bool     enabled;
   bool     lock_warned;
+  bool     write_failed;
 
   char    *filename;
 
@@ -3051,6 +3053,9 @@ typedef struct pot_orig_line_entry
 // into the argv slot, which every reader replaces with a pointer of its own after reading. Its
 // pointers are eight bytes, so words_cur_check fits the padding between argc and that slot. A 32-bit
 // host has neither field and no high half to write. See write_restore ().
+//
+// cwd is the fixed field of the file layout, and a working directory can be longer. The directory in
+// use is restore_ctx->cwd, see read_restore_cwd ().
 
 typedef struct restore_data
 {
@@ -3100,6 +3105,11 @@ typedef struct restore_ctx
 
   char   *eff_restore_file;
   char   *new_restore_file;
+
+  // The working directory of the session, at its full length. It is this process's own until a restore
+  // file is read, and the one the file names after that.
+
+  char   *cwd;
 
   restore_data_t *rd;
 

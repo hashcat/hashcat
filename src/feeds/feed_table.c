@@ -165,7 +165,9 @@ static void table_err (char *err_buf, const size_t err_size, const char *fmt, ..
   va_end (ap);
 }
 
-static u32 table_arena_add (table_t *tb, const u8 *buf, const u32 len)
+// The bytes go in at the arena's current length, which the caller reads first as their offset.
+
+static bool table_arena_add (table_t *tb, const u8 *buf, const u32 len)
 {
   if ((tb->arena_len + len) > tb->arena_alloc)
   {
@@ -173,8 +175,11 @@ static u32 table_arena_add (table_t *tb, const u8 *buf, const u32 len)
 
     want = MAX (want, tb->arena_len + len);
 
-    tb->arena = (u8 *) hcrealloc (tb->arena, tb->arena_alloc, want - tb->arena_alloc);
+    u8 *arena = (u8 *) hcrealloc (tb->arena, tb->arena_alloc, want - tb->arena_alloc);
 
+    if (arena == NULL) return false;
+
+    tb->arena       = arena;
     tb->arena_alloc = want;
   }
 
@@ -184,7 +189,7 @@ static u32 table_arena_add (table_t *tb, const u8 *buf, const u32 len)
 
   tb->arena_len += len;
 
-  return off;
+  return true;
 }
 
 static bool table_span_eq (const table_t *tb, const u32 off, const u32 len, const u8 *buf, const u32 buf_len)
@@ -264,30 +269,37 @@ static u32 table_bucket_find (const table_t *tb, const u8 *src, const u32 src_le
 // An exact repeat of a replacement already in the bucket is dropped rather than kept, because the two
 // would only produce the same candidate twice.
 
-static void table_ent_add (table_t *tb, const u32 idx, const u8 *ent, const u32 ent_len)
+static bool table_ent_add (table_t *tb, const u32 idx, const u8 *ent, const u32 ent_len)
 {
   table_bucket_t *b = &tb->bucket[idx];
 
   for (u32 i = 0; i < b->ent_cnt; i++)
   {
-    if (table_span_eq (tb, b->ent[i].off, b->ent[i].len, ent, ent_len) == true) return;
+    if (table_span_eq (tb, b->ent[i].off, b->ent[i].len, ent, ent_len) == true) return true;
   }
 
   if (b->ent_cnt == b->ent_alloc)
   {
     const u32 want = (b->ent_alloc == 0) ? 8 : (b->ent_alloc * 2);
 
-    b->ent = (table_ent_t *) hcrealloc (b->ent, b->ent_alloc * sizeof (table_ent_t), (want - b->ent_alloc) * sizeof (table_ent_t));
+    table_ent_t *ent_new = (table_ent_t *) hcrealloc (b->ent, b->ent_alloc * sizeof (table_ent_t), (want - b->ent_alloc) * sizeof (table_ent_t));
 
+    if (ent_new == NULL) return false;
+
+    b->ent       = ent_new;
     b->ent_alloc = want;
   }
 
-  const u32 off = table_arena_add (tb, ent, ent_len);
+  const u32 off = (u32) tb->arena_len;
+
+  if (table_arena_add (tb, ent, ent_len) == false) return false;
 
   b->ent[b->ent_cnt].off = off;
   b->ent[b->ent_cnt].len = ent_len;
 
   b->ent_cnt++;
+
+  return true;
 }
 
 // A bucket is seeded with its own source, so leaving a token alone is one of its choices. Digit zero of
@@ -308,8 +320,11 @@ static u32 table_bucket_add (table_t *tb, const u8 *src, const u32 src_len)
   {
     const u32 want = (tb->bucket_alloc == 0) ? 64 : (tb->bucket_alloc * 2);
 
-    tb->bucket = (table_bucket_t *) hcrealloc (tb->bucket, tb->bucket_alloc * sizeof (table_bucket_t), (want - tb->bucket_alloc) * sizeof (table_bucket_t));
+    table_bucket_t *bucket = (table_bucket_t *) hcrealloc (tb->bucket, tb->bucket_alloc * sizeof (table_bucket_t), (want - tb->bucket_alloc) * sizeof (table_bucket_t));
 
+    if (bucket == NULL) return TABLE_TOK_LITERAL;
+
+    tb->bucket       = bucket;
     tb->bucket_alloc = want;
   }
 
@@ -317,8 +332,10 @@ static u32 table_bucket_add (table_t *tb, const u8 *src, const u32 src_len)
 
   table_bucket_t *b = &tb->bucket[idx];
 
-  b->src_off = table_arena_add (tb, src, src_len);
+  b->src_off = (u32) tb->arena_len;
   b->src_len = src_len;
+
+  if (table_arena_add (tb, src, src_len) == false) return TABLE_TOK_LITERAL;
 
   b->ent       = NULL;
   b->ent_cnt   = 0;
@@ -336,7 +353,10 @@ static u32 table_bucket_add (table_t *tb, const u8 *src, const u32 src_len)
 
   table_index_put (tb, idx);
 
-  if ((tb->identity == true) && (tb->identity_last == false)) table_ent_add (tb, idx, src, src_len);
+  if ((tb->identity == true) && (tb->identity_last == false))
+  {
+    if (table_ent_add (tb, idx, src, src_len) == false) return TABLE_TOK_LITERAL;
+  }
 
   return idx;
 }
@@ -386,8 +406,20 @@ static u8 *table_slurp (const char *path, u64 *out_len, char *err_buf, const siz
     {
       const u64 want = (alloc == 0) ? 65536 : (alloc * 2);
 
-      buf = (u8 *) hcrealloc (buf, alloc, want - alloc);
+      u8 *buf_new = (u8 *) hcrealloc (buf, alloc, want - alloc);
 
+      if (buf_new == NULL)
+      {
+        table_err (err_buf, err_size, "%s: out of memory", path);
+
+        hcfree (buf);
+
+        hc_fclose (&fp);
+
+        return NULL;
+      }
+
+      buf   = buf_new;
       alloc = want;
     }
 
@@ -723,6 +755,15 @@ static bool table_read (table_t *tb, const char *path, char *err_buf, const size
 
     if (idx == TABLE_TOK_LITERAL) idx = table_bucket_add (tb, src, (u32) src_len);
 
+    if (idx == TABLE_TOK_LITERAL)
+    {
+      table_err (err_buf, err_size, "%s: line %" PRIu64 ": out of memory", path, line);
+
+      hcfree (buf);
+
+      return false;
+    }
+
     // The unchanged entry is not a replacement, so it is discounted where it has already gone in.
     // Turning the line away here rather than after the load is what keeps a capped run's memory and
     // load time down to what it kept.
@@ -741,7 +782,14 @@ static bool table_read (table_t *tb, const char *path, char *err_buf, const size
       }
     }
 
-    table_ent_add (tb, idx, ent, (u32) ent_len);
+    if (table_ent_add (tb, idx, ent, (u32) ent_len) == false)
+    {
+      table_err (err_buf, err_size, "%s: line %" PRIu64 ": out of memory", path, line);
+
+      hcfree (buf);
+
+      return false;
+    }
 
     pos = next;
   }
@@ -824,7 +872,14 @@ bool table_load (table_t *tb, char * const *paths, const int paths_cnt, const bo
 
       for (u32 k = 0; k < src_len; k++) src[k] = tb->arena[tb->bucket[i].src_off + k];
 
-      table_ent_add (tb, i, src, src_len);
+      if (table_ent_add (tb, i, src, src_len) == false)
+      {
+        table_err (err_buf, err_size, "out of memory adding the identity entries");
+
+        table_free (tb);
+
+        return false;
+      }
     }
   }
 

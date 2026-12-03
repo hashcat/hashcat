@@ -13,6 +13,7 @@
 #include "shared.h"
 #include "path.h"
 #include "thread.h"
+#include "status_rc.h"
 #include "outfile_check.h"
 
 static int sort_by_salt_buf (const void *v1, const void *v2, MAYBE_UNUSED void * v3)
@@ -141,6 +142,16 @@ static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
     if (outfile_check_stat.st_mtime > folder_mtime)
     {
       char **out_files_new = scan_directory (root_directory);
+
+      if (out_files_new == NULL)
+      {
+        event_log_error (hashcat_ctx, "%s: %s", root_directory, strerror (errno));
+
+        hcfree (out_files);
+        hcfree (out_info);
+
+        return -1;
+      }
 
       int out_cnt_new = count_dictionaries (out_files_new);
 
@@ -397,7 +408,11 @@ HC_THREAD_FUNC thread_outfile_remove (void *p)
 
   if (outcheck_ctx->enabled == false) return 0;
 
-  outfile_remove (hashcat_ctx, false);
+  // The checks end with the error, so the run ends with it too, as the preflight pass does.
+
+  const int rc = outfile_remove (hashcat_ctx, false);
+
+  if (rc == -1) status_abort_with_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
 
   return 0;
 }

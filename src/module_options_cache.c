@@ -67,6 +67,10 @@ typedef struct module_cache_text
   size_t  len;
   size_t  size;
 
+  // set once the buffer could not grow, and nothing more is added to a text with a hole in it
+
+  bool failed;
+
 } module_cache_text_t;
 
 struct module_cache_writer
@@ -122,12 +126,22 @@ bool module_cache_identity (const char *path, module_cache_id_t *id)
 
 static void module_cache_text_add (module_cache_text_t *text, const char *s, const size_t len)
 {
+  if (text->failed == true) return;
+
   if ((text->len + len + 1) > text->size)
   {
     const size_t add = MAX (len + 1, (size_t) 65536);
 
-    text->buf = (char *) hcrealloc (text->buf, text->size, add);
+    char *buf = (char *) hcrealloc (text->buf, text->size, add);
 
+    if (buf == NULL)
+    {
+      text->failed = true;
+
+      return;
+    }
+
+    text->buf   = buf;
     text->size += add;
   }
 
@@ -262,6 +276,11 @@ bool module_cache_write_end (module_cache_writer_t *writer, const char *dir, con
   {
     module_cache_text_printf (&writer->text, "end\t%u\n", writer->modules_cnt);
 
+    ok = (writer->text.failed == false);
+  }
+
+  if (ok == true)
+  {
     // the default cache directory is made the way folder_config_init () makes it, one named by
     // --cache-path is taken as given
 
@@ -544,7 +563,7 @@ module_cache_t *module_cache_load (const char *dir, const char *version, const i
 
   module_cache_text_build (&want, version, comptime);
 
-  const bool head = (want.len <= size) && (memcmp (buf, want.buf, want.len) == 0);
+  const bool head = (want.failed == false) && (want.len <= size) && (memcmp (buf, want.buf, want.len) == 0);
 
   size_t pos = want.len;
 
@@ -617,7 +636,16 @@ module_cache_t *module_cache_load (const char *dir, const char *version, const i
       break;
     }
 
-    cache->modules = (module_cache_module_t *) hcrealloc (cache->modules, cache->modules_cnt * sizeof (module_cache_module_t), sizeof (module_cache_module_t));
+    module_cache_module_t *modules = (module_cache_module_t *) hcrealloc (cache->modules, cache->modules_cnt * sizeof (module_cache_module_t), sizeof (module_cache_module_t));
+
+    if (modules == NULL)
+    {
+      ok = false;
+
+      break;
+    }
+
+    cache->modules = modules;
 
     module = &cache->modules[cache->modules_cnt];
 

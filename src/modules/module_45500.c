@@ -112,7 +112,7 @@ static char *module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *hashc
 
   const u64 fixed_mem = (256 * 1024 * 1024); // some storage we need for pws[], tmps[], and others. Is around 72MiB in reality.
 
-  const u64 spill_mem = 2048 * device_processors * device_maxworkgroup_size; // 1600 according to ptxas
+  const u64 spill_mem = 2048ULL * device_processors * device_maxworkgroup_size; // 1600 according to ptxas
 
   const u64 usable_mem = MIN (device_param->device_available_mem, (device_param->device_maxmem_alloc * 4));
 

@@ -1737,6 +1737,11 @@ typedef struct
 
   bool dedup;
 
+  // Set when buf or ent could not grow. The values from then on are dropped, and whoever reads the
+  // merge refuses it.
+
+  bool failed;
+
 } pcfg_merge_t;
 
 typedef struct
@@ -1984,25 +1989,42 @@ static void merge_free (pcfg_merge_t *m)
   memset (m, 0, sizeof (pcfg_merge_t));
 }
 
-static void merge_push (pcfg_merge_t *m, const u8 *v, const u32 len, const double p, const u64 h)
+static bool merge_push (pcfg_merge_t *m, const u8 *v, const u32 len, const double p, const u64 h)
 {
-
   if (m->cnt == m->cap)
   {
     const u32 old = m->cap;
+    const u32 cap = (old == 0) ? 1024 : (old * 2);
 
-    m->cap = (old == 0) ? 1024 : (old * 2);
+    pcfg_ment_t *ent = (pcfg_ment_t *) hcrealloc (m->ent, (size_t) old * sizeof (pcfg_ment_t), (size_t) (cap - old) * sizeof (pcfg_ment_t));
 
-    m->ent = (pcfg_ment_t *) hcrealloc (m->ent, (size_t) old * sizeof (pcfg_ment_t), (size_t) (m->cap - old) * sizeof (pcfg_ment_t));
+    if (ent == NULL)
+    {
+      m->failed = true;
+
+      return false;
+    }
+
+    m->ent = ent;
+    m->cap = cap;
   }
 
   while ((m->buf_len + len) > m->buf_cap)
   {
     const u64 old = m->buf_cap;
+    const u64 cap = (old == 0) ? 65536 : (old * 2);
 
-    m->buf_cap = (old == 0) ? 65536 : (old * 2);
+    u8 *buf = (u8 *) hcrealloc (m->buf, old, cap - old);
 
-    m->buf = (u8 *) hcrealloc (m->buf, old, m->buf_cap - old);
+    if (buf == NULL)
+    {
+      m->failed = true;
+
+      return false;
+    }
+
+    m->buf     = buf;
+    m->buf_cap = cap;
   }
 
   memcpy (m->buf + m->buf_len, v, len);
@@ -2018,10 +2040,14 @@ static void merge_push (pcfg_merge_t *m, const u8 *v, const u32 len, const doubl
   m->buf_len += len;
 
   m->cnt++;
+
+  return true;
 }
 
 static void merge_add (pcfg_merge_t *m, const u8 *v, const u32 len, const double p)
 {
+  if (m->failed == true) return;
+
   if (m->dedup == false)
   {
     merge_push (m, v, len, p, 0);
@@ -2049,9 +2075,11 @@ static void merge_add (pcfg_merge_t *m, const u8 *v, const u32 len, const double
     at = (at + 1) & m->mask;
   }
 
-  m->seat[at] = m->cnt + 1;
+  const u32 seat = m->cnt + 1;
 
-  merge_push (m, v, len, p, h);
+  if (merge_push (m, v, len, p, h) == false) return;
+
+  m->seat[at] = seat;
 }
 
 static int merge_cmp (const void *p1, const void *p2)
@@ -2106,9 +2134,21 @@ static bool merge_read (pcfg_merge_t *m, const pcfg_root_t *r, const char *rel)
     {
       const size_t old = cap;
 
-      cap = old * 2;
+      char *img_new = (char *) hcrealloc (img, old + 1, old);
 
-      img = (char *) hcrealloc (img, old + 1, cap - old);
+      if (img_new == NULL)
+      {
+        hc_fclose (&fp);
+
+        hcfree (img);
+
+        m->failed = true;
+
+        return false;
+      }
+
+      img = img_new;
+      cap = old * 2;
     }
 
     const size_t got = hc_fread (img + len, 1, cap - len, &fp);
@@ -2656,6 +2696,12 @@ static u32 tlist_keep_at (const pcfg_tlist_t *t, const u64 ceiling)
   return kept;
 }
 
+// What tlist_load () and list_get () return when a list did not fit in memory, as against -1 for a
+// list that cannot be used. The first stops the load. The second only drops the structures naming
+// that list.
+
+#define LIST_OOM (-2)
+
 static int tlist_load (pcfg_tlist_t *t, const pcfg_root_t *roots, const u32 nroots, const char *rel, const u64 scale, const u64 costmax, const bool want_upper)
 {
   pcfg_merge_t m;
@@ -2671,7 +2717,11 @@ static int tlist_load (pcfg_tlist_t *t, const pcfg_root_t *roots, const u32 nroo
 
   int rc = -1;
 
-  if (got > 0)
+  if (m.failed == true)
+  {
+    rc = LIST_OOM;
+  }
+  else if (got > 0)
   {
     if (nroots > 1) merge_sort (&m);
 
@@ -3307,6 +3357,20 @@ static bool hint_expand (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
 
 #define LIST_LUT_LEN 256
 
+// A list that was built but has no place in pg->lists to go.
+
+static void tlist_release (pcfg_tlist_t *t)
+{
+  hcfree (t->off);
+  hcfree (t->buf);
+  hcfree (t->ubuf);
+  hcfree (t->b_cost);
+  hcfree (t->b_start);
+  hcfree (t->b_cnt);
+  hcfree (t->b_len);
+  hcfree (t->src);
+}
+
 static int list_get (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const pcfg_root_t *roots, const u32 nroots, const char t, const u32 len, int *cache, int *lut)
 {
   const int key = ((int) (u8) t << 8) | (int) len;
@@ -3343,7 +3407,7 @@ static int list_get (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const 
     {
       const int ci = list_get (global_ctx, pg, roots, nroots, 'C', 1, cache, lut);
 
-      if (ci == -1) return -1;
+      if (ci < 0) return ci;
 
       pg->hint_done = true;
 
@@ -3359,7 +3423,18 @@ static int list_get (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const 
     hint.ty = (u8) t;
     hint.ln = len;
 
-    pg->lists = (pcfg_tlist_t *) hcrealloc (pg->lists, pg->lists_cnt * sizeof (pcfg_tlist_t), (pg->lists_cnt + 1) * sizeof (pcfg_tlist_t));
+    pcfg_tlist_t *lists = (pcfg_tlist_t *) hcrealloc (pg->lists, pg->lists_cnt * sizeof (pcfg_tlist_t), (pg->lists_cnt + 1) * sizeof (pcfg_tlist_t));
+
+    if (lists == NULL)
+    {
+      tlist_release (&hint);
+
+      gerr (global_ctx, "pcfg: out of memory adding the hint list");
+
+      return LIST_OOM;
+    }
+
+    pg->lists = lists;
 
     pg->lists[pg->lists_cnt] = hint;
 
@@ -3390,7 +3465,16 @@ static int list_get (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const 
   tmp.ty = (u8) t;
   tmp.ln = len;
 
-  if (tlist_load (&tmp, roots, nroots, rel, pg->scale, pg->costmax, (t == 'A')) == -1) return -1;
+  const int rc = tlist_load (&tmp, roots, nroots, rel, pg->scale, pg->costmax, (t == 'A'));
+
+  if (rc == LIST_OOM)
+  {
+    gerr (global_ctx, "pcfg: out of memory loading %s", rel);
+
+    return LIST_OOM;
+  }
+
+  if (rc == -1) return -1;
 
   // Reading a list happens inside the grammar loop, so without this the loop looks stopped while
   // gigabytes of terminals are read.
@@ -3404,7 +3488,18 @@ static int list_get (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const 
     pmsg (pg, "pcfg: loading terminal lists, %u so far, %s/%u.txt", pg->lists_cnt + 1, dir, type_is_flat (t) ? 1 : len);
   }
 
-  pg->lists = (pcfg_tlist_t *) hcrealloc (pg->lists, pg->lists_cnt * sizeof (pcfg_tlist_t), (pg->lists_cnt + 1) * sizeof (pcfg_tlist_t));
+  pcfg_tlist_t *lists = (pcfg_tlist_t *) hcrealloc (pg->lists, pg->lists_cnt * sizeof (pcfg_tlist_t), (pg->lists_cnt + 1) * sizeof (pcfg_tlist_t));
+
+  if (lists == NULL)
+  {
+    tlist_release (&tmp);
+
+    gerr (global_ctx, "pcfg: out of memory adding %s", rel);
+
+    return LIST_OOM;
+  }
+
+  pg->lists = lists;
 
   pg->lists[pg->lists_cnt] = tmp;
 
@@ -3720,6 +3815,7 @@ typedef struct
   bool               *ok;
   u32                 cnt;
   u32                 next;
+  bool                oom;
   hc_thread_mutex_t   mux;
 
 } pcfg_preload_t;
@@ -3762,7 +3858,20 @@ static HC_API_CALL void *preload_worker (void *arg)
     tmp.ty = (u8) t;
     tmp.ln = len;
 
-    if (tlist_load (&tmp, pl->roots, pl->nroots, rel, pl->pg->scale, pl->pg->costmax, (t == 'A')) == -1) continue;
+    const int rc = tlist_load (&tmp, pl->roots, pl->nroots, rel, pl->pg->scale, pl->pg->costmax, (t == 'A'));
+
+    if (rc == LIST_OOM)
+    {
+      hc_thread_mutex_lock (pl->mux);
+
+      pl->oom = true;
+
+      hc_thread_mutex_unlock (pl->mux);
+
+      continue;
+    }
+
+    if (rc == -1) continue;
 
     pl->pg->lists[i] = tmp;
     pl->ok[i]        = true;
@@ -6267,7 +6376,18 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
   {
     if (merge_read (&gm, &roots[i], "Grammar/grammar.txt") == true) continue;
 
+    if (gm.failed == true) break;
+
     gerr (global_ctx, "%s: cannot read Grammar/grammar.txt. expected a pcfg_cracker ruleset directory, or one archived into a single file", roots[i].dir);
+
+    merge_free (&gm);
+
+    return -1;
+  }
+
+  if (gm.failed == true)
+  {
+    gerr (global_ctx, "pcfg: out of memory reading Grammar/grammar.txt");
 
     merge_free (&gm);
 
@@ -6306,6 +6426,8 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
   pg->structs = (pcfg_struct_t *) hccalloc (cap, sizeof (pcfg_struct_t));
 
   char line[HCBUFSIZ_TINY];
+
+  bool oom = false;
 
   u32 dropped_m = 0;
   u32 dropped_t = 0;
@@ -6403,6 +6525,8 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
         pl.pg = pg; pl.roots = roots; pl.nroots = nroots;
         pl.need = need; pl.ok = okv; pl.cnt = ncnt; pl.next = 0;
 
+        pl.oom = false;
+
         hc_thread_mutex_init (pl.mux);
 
         const u32 nworker = pcfg_workers ();
@@ -6424,6 +6548,13 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
         for (u32 i = 0; i < live; i++) hc_thread_join (worker[i]);
 
         hc_thread_mutex_delete (pl.mux);
+
+        if (pl.oom == true)
+        {
+          gerr (global_ctx, "pcfg: out of memory loading the terminal lists");
+
+          oom = true;
+        }
 
         // Only a list that loaded gets a name, so the structures naming a failed one are dropped.
 
@@ -6473,7 +6604,7 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
 
   hc_timer_set (&t_gr);
 
-  for (u32 e = 0; e < gm.cnt; e++)
+  for (u32 e = 0; (e < gm.cnt) && (oom == false); e++)
   {
     const u32 vlen = gm.ent[e].len;
 
@@ -6538,6 +6669,13 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
 
       const int li = list_get (global_ctx, pg, roots, nroots, ty, len, cache, lut);
 
+      if (li == LIST_OOM)
+      {
+        oom = true;
+
+        break;
+      }
+
       if (li == -1) { ok = false; break; }
 
       s.kind[s.nslot] = PCFG_SLOT_TERM;
@@ -6577,6 +6715,13 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
 
         const int ci = list_get (global_ctx, pg, roots, nroots, 'C', clen, cache, lut);
 
+        if (ci == LIST_OOM)
+        {
+          oom = true;
+
+          break;
+        }
+
         if (ci == -1) { ok = false; break; }
 
         s.kind[s.nslot] = PCFG_SLOT_MASK;
@@ -6587,6 +6732,8 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
         s.nslot++;
       }
     }
+
+    if (oom == true) break;
 
     if (ok == false) { dropped_t++; continue; }
 
@@ -6645,9 +6792,20 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
     {
       const size_t old = cap;
 
-      cap *= 2;
+      pcfg_struct_t *structs = (pcfg_struct_t *) hcrealloc (pg->structs, old * sizeof (pcfg_struct_t), (old * 2) * sizeof (pcfg_struct_t));
 
-      pg->structs = (pcfg_struct_t *) hcrealloc (pg->structs, old * sizeof (pcfg_struct_t), cap * sizeof (pcfg_struct_t));
+      if (structs == NULL)
+      {
+        gerr (global_ctx, "pcfg: out of memory reading the grammar, after %u structures", pg->structs_cnt);
+
+        oom = true;
+
+        break;
+      }
+
+      pg->structs = structs;
+
+      cap = old * 2;
 
       memset (pg->structs + old, 0, (cap - old) * sizeof (pcfg_struct_t));
     }
@@ -6736,15 +6894,19 @@ static int grammar_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
     if ((max_structs != 0) && (pg->structs_cnt >= max_structs)) break;
   }
 
-  char display[32];
-
-  if (global_ctx->quiet == false) pmsg (pg, "pcfg: grammar read in %s, %u structures", pcfg_duration ((hc_timer_get (t_gr) / 1000.0), display, sizeof (display)), pg->structs_cnt);
-
   merge_free (&gm);
 
   hcfree (cache);
 
   hcfree (lut);
+
+  // The error was set where the allocation failed.
+
+  if (oom == true) return -1;
+
+  char display[32];
+
+  if (global_ctx->quiet == false) pmsg (pg, "pcfg: grammar read in %s, %u structures", pcfg_duration ((hc_timer_get (t_gr) / 1000.0), display, sizeof (display)), pg->structs_cnt);
 
   // Structures and M lines are two ways for a grammar to carry mass, so it is empty only when it
   // has neither, and a ruleset trained without coverage is all M line. A grammar whose structures
@@ -6885,6 +7047,11 @@ typedef struct
   u32 *slot;
   u32  mask;
 
+  // Set when buf or off could not grow. Every id handed out from then on is 0, so the caller has to
+  // look here before it uses one.
+
+  bool failed;
+
 } pcfg_intern_t;
 
 static u64 intern_hash (const u8 *v, const u32 len)
@@ -6914,6 +7081,8 @@ static void intern_init (pcfg_intern_t *in)
 
   in->mask = (1 << 13) - 1;
   in->slot = (u32 *) hccalloc (in->mask + 1, sizeof (u32));
+
+  in->failed = false;
 }
 
 static void intern_free (pcfg_intern_t *in)
@@ -6952,6 +7121,8 @@ static void intern_rehash (pcfg_intern_t *in)
 
 static u32 intern_get (pcfg_intern_t *in, const u8 *v, const u32 len)
 {
+  if (in->failed == true) return 0;
+
   const u64 h = intern_hash (v, len);
 
   u32 at = (u32) (h & in->mask);
@@ -6971,18 +7142,39 @@ static u32 intern_get (pcfg_intern_t *in, const u8 *v, const u32 len)
   {
     const u64 old = in->buf_cap;
 
-    while (in->buf_len + len > in->buf_cap) in->buf_cap *= 2;
+    u64 cap = old;
 
-    in->buf = (u8 *) hcrealloc (in->buf, old, in->buf_cap);
+    while (in->buf_len + len > cap) cap *= 2;
+
+    u8 *buf = (u8 *) hcrealloc (in->buf, old, cap);
+
+    if (buf == NULL)
+    {
+      in->failed = true;
+
+      return 0;
+    }
+
+    in->buf     = buf;
+    in->buf_cap = cap;
   }
 
   if (in->cnt == in->cap)
   {
     const u32 old = in->cap;
+    const u32 cap = old * 2;
 
-    in->cap *= 2;
+    u32 *off = (u32 *) hcrealloc (in->off, (old + 1) * sizeof (u32), (cap + 1) * sizeof (u32));
 
-    in->off = (u32 *) hcrealloc (in->off, (old + 1) * sizeof (u32), (in->cap + 1) * sizeof (u32));
+    if (off == NULL)
+    {
+      in->failed = true;
+
+      return 0;
+    }
+
+    in->off = off;
+    in->cap = cap;
   }
 
   memcpy (in->buf + in->buf_len, v, len);
@@ -7132,6 +7324,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
   size_t rcap = 1 << 16;
   size_t rcnt = 0;
 
+  bool omen_oom = false;
+
   pcfg_omen_raw_t *raw = (pcfg_omen_raw_t *) hcmalloc (rcap * sizeof (pcfg_omen_raw_t));
 
   hc_timer_t t_cp;
@@ -7173,9 +7367,17 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
     {
       const size_t old = rcap;
 
-      rcap *= 2;
+      pcfg_omen_raw_t *raw_new = (pcfg_omen_raw_t *) hcrealloc (raw, old * sizeof (pcfg_omen_raw_t), (old * 2) * sizeof (pcfg_omen_raw_t));
 
-      raw = (pcfg_omen_raw_t *) hcrealloc (raw, old * sizeof (pcfg_omen_raw_t), rcap * sizeof (pcfg_omen_raw_t));
+      if (raw_new == NULL)
+      {
+        omen_oom = true;
+
+        break;
+      }
+
+      raw  = raw_new;
+      rcap = old * 2;
     }
 
     raw[rcnt].src = intern_get (&ctxi, gram,               coff[om->clen]);
@@ -7187,6 +7389,18 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
   }
 
   hc_fclose (&fp);
+
+  if ((omen_oom == true) || (ctxi.failed == true) || (chri.failed == true))
+  {
+    gerr (global_ctx, "%s: out of memory", path);
+
+    hcfree (raw);
+
+    intern_free (&ctxi);
+    intern_free (&chri);
+
+    return -1;
+  }
 
   char display[32];
 
@@ -7237,11 +7451,28 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
     {
       const size_t old = icap;
 
-      icap *= 2;
+      // Each array keeps its own pointer until the next one has grown too, so a failure part way
+      // leaves all three to be freed.
 
-      ip_ctx = (u32 *) hcrealloc (ip_ctx, old * sizeof (u32), icap * sizeof (u32));
-      ip_chr = (u32 *) hcrealloc (ip_chr, old * sizeof (u32), icap * sizeof (u32));
-      ip_lvl = (u8  *) hcrealloc (ip_lvl, old * sizeof (u8),  icap * sizeof (u8));
+      u32 *ip_ctx_new = (u32 *) hcrealloc (ip_ctx, old * sizeof (u32), (old * 2) * sizeof (u32));
+
+      if (ip_ctx_new == NULL) { omen_oom = true; break; }
+
+      ip_ctx = ip_ctx_new;
+
+      u32 *ip_chr_new = (u32 *) hcrealloc (ip_chr, old * sizeof (u32), (old * 2) * sizeof (u32));
+
+      if (ip_chr_new == NULL) { omen_oom = true; break; }
+
+      ip_chr = ip_chr_new;
+
+      u8 *ip_lvl_new = (u8 *) hcrealloc (ip_lvl, old * sizeof (u8), (old * 2) * sizeof (u8));
+
+      if (ip_lvl_new == NULL) { omen_oom = true; break; }
+
+      ip_lvl = ip_lvl_new;
+
+      icap = old * 2;
     }
 
     ip_ctx[nip] = intern_get (&ctxi, gram, glen);
@@ -7252,6 +7483,21 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
   }
 
   hc_fclose (&fp);
+
+  if ((omen_oom == true) || (ctxi.failed == true) || (chri.failed == true))
+  {
+    gerr (global_ctx, "%s: out of memory", path);
+
+    hcfree (raw);
+    hcfree (ip_ctx);
+    hcfree (ip_chr);
+    hcfree (ip_lvl);
+
+    intern_free (&ctxi);
+    intern_free (&chri);
+
+    return -1;
+  }
 
   rel = "Omen/LN.level";
 
@@ -7820,7 +8066,20 @@ static bool omen_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, cons
 
       if (cost > pg->costmax) continue;
 
-      pg->omen_lvl = (pcfg_omen_lvl_t *) hcrealloc (pg->omen_lvl, pg->omen_lvl_cnt * sizeof (pcfg_omen_lvl_t), (pg->omen_lvl_cnt + 1) * sizeof (pcfg_omen_lvl_t));
+      pcfg_omen_lvl_t *omen_lvl = (pcfg_omen_lvl_t *) hcrealloc (pg->omen_lvl, pg->omen_lvl_cnt * sizeof (pcfg_omen_lvl_t), (pg->omen_lvl_cnt + 1) * sizeof (pcfg_omen_lvl_t));
+
+      if (omen_lvl == NULL)
+      {
+        omen_free (om);
+
+        memset (om, 0, sizeof (pcfg_omen_t));
+
+        gerr (global_ctx, "pcfg: out of memory building the OMEN levels");
+
+        return false;
+      }
+
+      pg->omen_lvl = omen_lvl;
 
       pg->omen_lvl[pg->omen_lvl_cnt].mi   = pg->omen_cnt;
       pg->omen_lvl[pg->omen_lvl_cnt].lvl  = t;

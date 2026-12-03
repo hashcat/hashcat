@@ -1811,6 +1811,32 @@ void hc_fflush (HCFILE *fp)
   }
 }
 
+// Whether a write or a flush on this file has failed. A full disk usually shows only at the flush,
+// because the writes before it went into a buffer, and the error stays set until the file is closed.
+// Returns 0 when there was none.
+
+int hc_ferror (HCFILE *fp)
+{
+  if (fp == NULL) return -1;
+
+  int r = 0;
+
+  if (fp->pfp)
+  {
+    r = ferror (fp->pfp);
+  }
+  else if (fp->gfp)
+  {
+    int errnum = HC_Z_OK;
+
+    fp->gfp->z->gzerror (fp->gfp->fp, &errnum);
+
+    if (errnum != HC_Z_OK) r = -1;
+  }
+
+  return r;
+}
+
 // Both return 0 on success and -1 on failure. A write the system has accepted into its cache can
 // still fail here, on a network share for example, so a caller that needs the file complete checks.
 

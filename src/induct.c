@@ -135,19 +135,30 @@ static void induct_ctx_dictionaries_free (induct_ctx_t *induct_ctx)
   induct_ctx->induction_dictionaries = NULL;
 }
 
-void induct_ctx_scan (hashcat_ctx_t *hashcat_ctx)
+int induct_ctx_scan (hashcat_ctx_t *hashcat_ctx)
 {
   induct_ctx_t *induct_ctx = hashcat_ctx->induct_ctx;
 
-  if (induct_ctx->enabled == false) return;
+  if (induct_ctx->enabled == false) return 0;
 
   induct_ctx_dictionaries_free (induct_ctx);
 
   induct_ctx->induction_dictionaries = scan_directory (induct_ctx->root_directory);
 
+  if (induct_ctx->induction_dictionaries == NULL)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", induct_ctx->root_directory, strerror (errno));
+
+    induct_ctx->induction_dictionaries_cnt = 0;
+
+    return -1;
+  }
+
   induct_ctx->induction_dictionaries_cnt = count_dictionaries (induct_ctx->induction_dictionaries);
 
   qsort (induct_ctx->induction_dictionaries, (size_t) induct_ctx->induction_dictionaries_cnt, sizeof (char *), sort_by_mtime);
+
+  return 0;
 }
 
 void induct_ctx_destroy (hashcat_ctx_t *hashcat_ctx)

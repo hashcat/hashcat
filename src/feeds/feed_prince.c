@@ -381,10 +381,11 @@ static bool prince_bucket_add (prince_bucket_t *bk, const u8 *word, const u32 le
   {
     const u64 want = (bk->words_alloc == 0) ? 256 : (bk->words_alloc * 2);
 
-    bk->words = (u8 *) hcrealloc (bk->words, bk->words_alloc * len, (want - bk->words_alloc) * len);
+    u8 *words = (u8 *) hcrealloc (bk->words, bk->words_alloc * len, (want - bk->words_alloc) * len);
 
-    if (bk->words == NULL) return false;
+    if (words == NULL) return false;
 
+    bk->words       = words;
     bk->words_alloc = want;
   }
 
@@ -580,10 +581,11 @@ static bool prince_group_build (prince_global_t *pg, const u32 pw_len, prince_gr
     {
       const u32 want = (chains_alloc == 0) ? 16 : (chains_alloc * 2);
 
-      grp->chains = (prince_chain_t *) hcrealloc (grp->chains, chains_alloc * sizeof (prince_chain_t), (want - chains_alloc) * sizeof (prince_chain_t));
+      prince_chain_t *chains = (prince_chain_t *) hcrealloc (grp->chains, chains_alloc * sizeof (prince_chain_t), (want - chains_alloc) * sizeof (prince_chain_t));
 
-      if (grp->chains == NULL) return false;
+      if (chains == NULL) return false;
 
+      grp->chains  = chains;
       chains_alloc = want;
     }
 

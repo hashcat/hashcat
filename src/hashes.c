@@ -2036,7 +2036,7 @@ int check_hash (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pla
 
   EVENT_DATA (EVENT_CRACKER_HASH_CRACKED, tmp_buf, tmp_len);
 
-  outfile_write_close (hashcat_ctx);
+  const int rc_outfile = outfile_write_close (hashcat_ctx);
 
   // potfile
   // we can have either used-defined hooks or reuse the same format as input format
@@ -2111,7 +2111,7 @@ int check_hash (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pla
     out_buf[out_len] = 0;
   }
 
-  potfile_write_append (hashcat_ctx, (char *) out_buf, out_len, plain_ptr, plain_len);
+  const int rc_potfile = potfile_write_append (hashcat_ctx, (char *) out_buf, out_len, plain_ptr, plain_len);
 
   // if enabled, update also the loopback file
 
@@ -2156,6 +2156,9 @@ int check_hash (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pla
       if (hc_clReleaseEvent (hashcat_ctx, opencl_event) == -1) return -1;
     }
   }
+
+  if (rc_outfile == -1) return -1;
+  if (rc_potfile == -1) return -1;
 
   return 0;
 }
@@ -2382,10 +2385,15 @@ int check_cracked (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param)
 
   // every path out of the loop above, the break included, lands here
 
-  potfile_batch_end (hashcat_ctx);
-  outfile_batch_end (hashcat_ctx);
+  const int rc_potfile = potfile_batch_end (hashcat_ctx);
+  const int rc_outfile = outfile_batch_end (hashcat_ctx);
 
   hc_thread_mutex_unlock (status_ctx->mux_display);
+
+  // the lines of this launch are lost when either file could not be written, and the run stops
+
+  if (rc_potfile == -1) rc = -1;
+  if (rc_outfile == -1) rc = -1;
 
   hcfree (cracked);
 
@@ -2446,6 +2454,32 @@ int check_cracked (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param)
   return 0;
 }
 
+// A mode whose binary hash file is optional reads a hash file as lines of text, and an hccapx file is
+// not text: the key information of every key version 2 frame holds a 0x0a byte, and the records
+// follow each other with no line break. Only a regular file is looked at, because reading the front
+// of a pipe would take those bytes away from the line reader.
+
+static bool hashfile_is_hccapx (const char *path)
+{
+  if (hc_path_is_file (path) == false) return false;
+
+  HCFILE fp;
+
+  if (hc_fopen (&fp, path, "rb") == false) return false;
+
+  u8 sig[4];
+
+  const size_t nread = hc_fread (sig, 1, sizeof (sig), &fp);
+
+  hc_fclose (&fp);
+
+  if (nread != sizeof (sig)) return false;
+
+  const bool is_hccapx = (memcmp (sig, "HCPX", sizeof (sig)) == 0);
+
+  return is_hccapx;
+}
+
 int hashes_init_filename (hashcat_ctx_t *hashcat_ctx)
 {
   hashconfig_t         *hashconfig         = hashcat_ctx->hashconfig;
@@ -2490,6 +2524,8 @@ int hashes_init_filename (hashcat_ctx_t *hashcat_ctx)
           hashes->hashfile = user_options_extra->hc_hash;
 
           if ((hashconfig->opts_type & OPTS_TYPE_BINARY_HASHFILE_DIRECT) != 0) hashes->hashlist_mode = HL_MODE_FILE_BINARY;
+
+          if (hashfile_is_hccapx (hashes->hashfile) == true) hashes->hashlist_mode = HL_MODE_FILE_BINARY;
         }
       }
     }
@@ -4645,7 +4681,7 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
               }
             }
 
-            hashes_cnt++;
+            if (parser_status == PARSER_OK) hashes_cnt++;
           }
           else
           {
@@ -5194,8 +5230,7 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
           // exactly as they came. The modes that take a hash rather than a container were unaffected,
           // which is why the option works for some of them and not others.
           //
-          // A hash the hook rejects is reported and kept, which is what the hash given on the command
-          // line does a few lines below.
+          // A hash the hook rejects is reported and kept.
           //
           // It is not dropped, because dropping means closing the gap and the entries cannot simply be
           // moved. Entry i's digest points into a slab at digests_buf + i * dgst_size, and

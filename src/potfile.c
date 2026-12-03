@@ -113,7 +113,8 @@ int potfile_init (hashcat_ctx_t *hashcat_ctx)
   const hashconfig_t    *hashconfig    = hashcat_ctx->hashconfig;
         potfile_ctx_t   *potfile_ctx   = hashcat_ctx->potfile_ctx;
 
-  potfile_ctx->enabled = false;
+  potfile_ctx->enabled      = false;
+  potfile_ctx->write_failed = false;
 
   // Test-only costs must neither consume nor create persistent cracking results.
   if (getenv ("HASHCAT_ITER_OVERRIDE") != NULL) return 0;
@@ -264,14 +265,54 @@ int potfile_write_open (hashcat_ctx_t *hashcat_ctx)
   return 0;
 }
 
-void potfile_write_close (hashcat_ctx_t *hashcat_ctx)
+// A cracked hash that never reaches the potfile is cracked again by the next run, and --show does
+// not list it, so a failed write ends the run with an error rather than letting it report success.
+// The file is named once, however many writes fail after the first.
+
+static int potfile_write_failed (hashcat_ctx_t *hashcat_ctx, const int err)
+{
+  potfile_ctx_t *potfile_ctx = hashcat_ctx->potfile_ctx;
+
+  if (potfile_ctx->write_failed == false)
+  {
+    const char *reason = (err == 0) ? "Write error" : strerror (err);
+
+    event_log_error (hashcat_ctx, "%s: %s", potfile_ctx->filename, reason);
+  }
+
+  potfile_ctx->write_failed = true;
+
+  return -1;
+}
+
+// The stdio or zlib buffer holds what was written since the last flush, so the flush is where a full
+// disk shows. The error stays set on the handle, so a write that failed earlier is seen here too.
+
+static int potfile_flush (hashcat_ctx_t *hashcat_ctx)
+{
+  potfile_ctx_t *potfile_ctx = hashcat_ctx->potfile_ctx;
+
+  errno = 0;
+
+  hc_fflush (&potfile_ctx->fp);
+
+  const int err = errno;
+
+  if (hc_ferror (&potfile_ctx->fp) == 0) return 0;
+
+  const int rc = potfile_write_failed (hashcat_ctx, err);
+
+  return rc;
+}
+
+int potfile_write_close (hashcat_ctx_t *hashcat_ctx)
 {
   const hashconfig_t  *hashconfig  = hashcat_ctx->hashconfig;
         potfile_ctx_t *potfile_ctx = hashcat_ctx->potfile_ctx;
 
-  if (potfile_ctx->enabled == false) return;
+  if (potfile_ctx->enabled == false) return 0;
 
-  if (hashconfig->potfile_disable == true) return;
+  if (hashconfig->potfile_disable == true) return 0;
 
   // zlib writes once more when a gzip potfile is closed, an empty member at least, so that happens
   // under the lock too, and closing the file releases it. A batch that was cut short still holds the
@@ -279,17 +320,23 @@ void potfile_write_close (hashcat_ctx_t *hashcat_ctx)
 
   if (potfile_ctx->batch_depth == 0) hc_lockfile_warn (hashcat_ctx, &potfile_ctx->fp, potfile_ctx->filename, &potfile_ctx->lock_warned);
 
-  hc_fclose (&potfile_ctx->fp);
+  errno = 0;
+
+  if (hc_fclose (&potfile_ctx->fp) == 0) return 0;
+
+  const int rc = potfile_write_failed (hashcat_ctx, errno);
+
+  return rc;
 }
 
-void potfile_write_append (hashcat_ctx_t *hashcat_ctx, const char *out_buf, const int out_len, u8 *plain_ptr, unsigned int plain_len)
+int potfile_write_append (hashcat_ctx_t *hashcat_ctx, const char *out_buf, const int out_len, u8 *plain_ptr, unsigned int plain_len)
 {
   const hashconfig_t   *hashconfig   = hashcat_ctx->hashconfig;
         potfile_ctx_t  *potfile_ctx  = hashcat_ctx->potfile_ctx;
 
-  if (potfile_ctx->enabled == false) return;
+  if (potfile_ctx->enabled == false) return 0;
 
-  if (hashconfig->potfile_disable == true) return;
+  if (hashconfig->potfile_disable == true) return 0;
 
   // The hash and the plaintext both come from the input line, so neither has a length this function
   // decides. Every write goes through the bounded appenders in shared.c, which clamp to the room left
@@ -331,16 +378,18 @@ void potfile_write_append (hashcat_ctx_t *hashcat_ctx, const char *out_buf, cons
   {
     hc_fprintf (&potfile_ctx->fp, "%s" EOL, tmp_buf);
 
-    return;
+    return 0;
   }
 
   hc_lockfile_warn (hashcat_ctx, &potfile_ctx->fp, potfile_ctx->filename, &potfile_ctx->lock_warned);
 
   hc_fprintf (&potfile_ctx->fp, "%s" EOL, tmp_buf);
 
-  hc_fflush (&potfile_ctx->fp);
+  const int rc = potfile_flush (hashcat_ctx);
 
   hc_unlockfile_warn (hashcat_ctx, &potfile_ctx->fp, potfile_ctx->filename, &potfile_ctx->lock_warned);
+
+  return rc;
 }
 
 void potfile_batch_begin (hashcat_ctx_t *hashcat_ctx)
@@ -356,23 +405,25 @@ void potfile_batch_begin (hashcat_ctx_t *hashcat_ctx)
   potfile_ctx->batch_depth++;
 }
 
-void potfile_batch_end (hashcat_ctx_t *hashcat_ctx)
+int potfile_batch_end (hashcat_ctx_t *hashcat_ctx)
 {
   const hashconfig_t *hashconfig  = hashcat_ctx->hashconfig;
   potfile_ctx_t      *potfile_ctx = hashcat_ctx->potfile_ctx;
 
-  if (potfile_ctx->enabled == false) return;
-  if (hashconfig->potfile_disable == true) return;
+  if (potfile_ctx->enabled == false) return 0;
+  if (hashconfig->potfile_disable == true) return 0;
 
-  if (potfile_ctx->batch_depth == 0) return;
+  if (potfile_ctx->batch_depth == 0) return 0;
 
   potfile_ctx->batch_depth--;
 
-  if (potfile_ctx->batch_depth > 0) return;
+  if (potfile_ctx->batch_depth > 0) return 0;
 
-  hc_fflush (&potfile_ctx->fp);
+  const int rc = potfile_flush (hashcat_ctx);
 
   hc_unlockfile_warn (hashcat_ctx, &potfile_ctx->fp, potfile_ctx->filename, &potfile_ctx->lock_warned);
+
+  return rc;
 }
 
 void potfile_update_hash (hashcat_ctx_t *hashcat_ctx, hash_t *found, char *line_pw_buf, int line_pw_len)
@@ -383,6 +434,10 @@ void potfile_update_hash (hashcat_ctx_t *hashcat_ctx, hash_t *found, char *line_
 
   char *pw_buf = line_pw_buf;
   int   pw_len = line_pw_len;
+
+  // a potfile can name the same hash more than once, the last line wins
+
+  hcfree (found->pw_buf);
 
   found->pw_buf = (char *) hcmalloc (pw_len + 1);
   found->pw_len = pw_len;
@@ -591,6 +646,10 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
 
   if (hc_path_exist (potfile_ctx->filename) == false) return 0;
 
+  // opened before anything is allocated, so a potfile that cannot be read leaves nothing to free
+
+  if (potfile_read_open (hashcat_ctx) == -1) return -1;
+
   hash_t *hashes_buf = hashes->hashes_buf;
   u32     hashes_cnt = hashes->hashes_cnt;
 
@@ -715,10 +774,6 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
       found_entry->nodes = new_node;
     }
   }
-
-  const int rc = potfile_read_open (hashcat_ctx);
-
-  if (rc == -1) return -1;
 
   void *tmps = NULL;
 

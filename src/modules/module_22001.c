@@ -154,6 +154,57 @@ static bool is_hccapx (HCFILE *fp)
   return false;
 }
 
+// The hash line of one hccapx record, for a record whose essid_len and eapol_len are checked already.
+
+static int hccapx_to_line (const hccapx_t *hccapx, char *line_buf, const size_t line_size)
+{
+  int line_len = 0;
+
+  line_len += snprintf (line_buf, line_size, "WPA*02*");
+
+  line_len += hex_encode ((const u8 *) hccapx->keymic, 16, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode ((const u8 *) hccapx->mac_ap, 6, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode ((const u8 *) hccapx->mac_sta, 6, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode ((const u8 *) hccapx->essid, hccapx->essid_len, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode ((const u8 *) hccapx->nonce_ap, 32, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode ((const u8 *) hccapx->eapol, hccapx->eapol_len, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = '*';
+
+  line_len++;
+
+  line_len += hex_encode (&hccapx->message_pair, 1, (u8 *) line_buf + line_len);
+
+  line_buf[line_len] = 0;
+
+  return line_len;
+}
+
 static int module_hash_init_selftest (MAYBE_UNUSED const hashconfig_t *hashconfig, hash_t *hash)
 {
   const int parser_status = module_hash_decode (hashconfig, hash->digest, hash->salt, hash->esalt, hash->hook_salt, hash->hash_info, hashconfig->st_hash, strlen (hashconfig->st_hash));
@@ -192,6 +243,10 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
 
       if (nread == 0) break;
 
+      // hashes->hashes_cnt entries were allocated from the count, and the file can grow before the parse reads it
+
+      if ((u32) hashes_cnt >= hashes->hashes_cnt) break;
+
       memset (hashes_buf[hashes_cnt].salt, 0, sizeof (salt_t));
 
       memset (hashes_buf[hashes_cnt].esalt, 0, sizeof (wpa_t));
@@ -212,6 +267,25 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
 
       if (parser_status != PARSER_OK) continue;
 
+      // The core names the first record after the file and leaves the others empty, and the original
+      // hash is what --show and the outfile print. Each record gets the hash line it decodes to. A
+      // record with this signature and version decoded as hccapx, so its lengths are checked.
+
+      const hccapx_t *hccapx = (const hccapx_t *) in;
+
+      const bool is_record = (hccapx->signature == HCCAPX_SIGNATURE) && (hccapx->version == HCCAPX_VERSION);
+
+      if ((hash->hash_info != NULL) && (is_record == true))
+      {
+        char hash_line[1024];
+
+        hccapx_to_line (hccapx, hash_line, sizeof (hash_line));
+
+        hcfree (hash->hash_info->orighash);
+
+        hash->hash_info->orighash = hcstrdup (hash_line);
+      }
+
       hashes_cnt++;
     }
 
@@ -226,6 +300,8 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
       const size_t line_len = fgetl (&fp, line_buf, HCBUFSIZ_LARGE);
 
       if (line_len == 0) continue;
+
+      if ((u32) hashes_cnt >= hashes->hashes_cnt) break;
 
       memset (hashes_buf[hashes_cnt].salt, 0, sizeof (salt_t));
 
@@ -615,7 +691,7 @@ static bool module_potfile_custom_check (MAYBE_UNUSED const hashconfig_t *hashco
 
   if (wpa_db->essid_len != wpa_entry->essid_len) return false;
 
-  if (strcmp ((const char *) wpa_db->essid_buf, (const char *) wpa_entry->essid_buf)) return false;
+  if (memcmp (wpa_db->essid_buf, wpa_entry->essid_buf, wpa_db->essid_len) != 0) return false;
 
   const wpa_pmk_tmp_t *wpa_pmk_tmp = (const wpa_pmk_tmp_t *) entry_tmps;
 
@@ -760,49 +836,7 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
       if (hccapx->essid_len > 32) return (PARSER_SALT_LENGTH);
       if (hccapx->eapol_len < 1 || hccapx->eapol_len > 256) return (PARSER_HCCAPX_EAPOL_LEN);
 
-      tmp_len = 0;
-
-      tmp_len += snprintf (tmp_buf, sizeof (tmp_buf) - tmp_len, "WPA*02*");
-
-      tmp_len += hex_encode ((const u8 *) hccapx->keymic, 16, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode ((const u8 *) hccapx->mac_ap, 6, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode ((const u8 *) hccapx->mac_sta, 6, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode ((const u8 *) hccapx->essid, hccapx->essid_len, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode ((const u8 *) hccapx->nonce_ap, 32, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode ((const u8 *) hccapx->eapol, hccapx->eapol_len, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = '*';
-
-      tmp_len++;
-
-      tmp_len += hex_encode (&hccapx->message_pair, 1, (u8 *) tmp_buf + tmp_len);
-
-      tmp_buf[tmp_len] = 0;
+      tmp_len = hccapx_to_line (hccapx, tmp_buf, sizeof (tmp_buf));
 
       input_buf = tmp_buf;
       input_len = tmp_len;
@@ -1584,9 +1618,15 @@ static int module_hash_decode_postprocess (MAYBE_UNUSED const hashconfig_t *hash
 
   if (wpa->message_pair_chgd == true)
   {
-    // we can filter some message types here
+    // only an EAPOL record has a pair number, in bits 0 to 2 of its message pair, and bits 4 to 7 are flags
+    // a PMKID record has none, so the filter leaves it alone
 
-    if (module_option_u32 (user_options, OPTION_EAPOL_MESSAGE_PAIR) != (wpa->message_pair & 0x7f)) return (PARSER_HCCAPX_MESSAGE_PAIR);
+    if ((wpa->type == 2) || (wpa->type == 4))
+    {
+      const u8 message_pair = wpa->message_pair & 0x07;
+
+      if (module_option_u32 (user_options, OPTION_EAPOL_MESSAGE_PAIR) != message_pair) return (PARSER_HCCAPX_MESSAGE_PAIR);
+    }
   }
 
   if (wpa->nonce_error_corrections_chgd == true)

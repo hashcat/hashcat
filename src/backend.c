@@ -1937,11 +1937,11 @@ static u64 kernel_file_chksum (const char *kernel_file)
   return chksum;
 }
 
-static u64 kernel_shared_chksum (const char *kernel_dir)
+static bool kernel_shared_chksum (const char *kernel_dir, u64 *out)
 {
   char **files = scan_directory (kernel_dir);
 
-  if (files == NULL) return 0;
+  if (files == NULL) return false;
 
   u64 chksum = 0;
 
@@ -1964,7 +1964,9 @@ static u64 kernel_shared_chksum (const char *kernel_dir)
 
   hcfree (files);
 
-  return chksum;
+  *out = chksum;
+
+  return true;
 }
 
 // The cache directory belongs to the user, not to one run, so two hashcat processes on the same host
@@ -12617,7 +12619,14 @@ int backend_ctx_devices_init (hashcat_ctx_t *hashcat_ctx, const int comptime)
 
   hc_asprintf (&kernel_dir, "%s/OpenCL", folder_config->shared_dir);
 
-  backend_ctx->kernel_shared_chksum = kernel_shared_chksum (kernel_dir);
+  if (kernel_shared_chksum (kernel_dir, &backend_ctx->kernel_shared_chksum) == false)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", kernel_dir, strerror (errno));
+
+    hcfree (kernel_dir);
+
+    return -1;
+  }
 
   hcfree (kernel_dir);
 
@@ -13557,7 +13566,12 @@ static int nvrtc_load_headers (hashcat_ctx_t *hashcat_ctx, const char *kernel_di
 {
   char **files = scan_directory (kernel_dir);
 
-  if (files == NULL) return 0;
+  if (files == NULL)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", kernel_dir, strerror (errno));
+
+    return -1;
+  }
 
   int num_files = 0;
 
@@ -13716,6 +13730,8 @@ static bool load_kernel_program (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *
       const int nvrtc_num_headers = nvrtc_load_headers (hashcat_ctx, nvrtc_kernel_dir, &nvrtc_headers, &nvrtc_header_names);
 
       hcfree (nvrtc_kernel_dir);
+
+      if (nvrtc_num_headers == -1) return false;
 
       const int rc_nvrtcCreateProgram = hc_nvrtcCreateProgram (hashcat_ctx, &nvrtc_program, kernel_sources[0], nvrtc_program_name, nvrtc_num_headers, (const char * const *) nvrtc_headers, (const char * const *) nvrtc_header_names);
 
@@ -15765,6 +15781,17 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
         char *search_name = NULL;
 
         hc_asprintf (&search_name, "MODULE_%02d_%s", device_param->device_id, next);
+
+        if (tuning_db_reserve (hashcat_ctx) == false)
+        {
+          event_log_error (hashcat_ctx, "module_extra_tuningdb_block: Cannot allocate memory for line %d.", line_num);
+
+          hcfree (search_name);
+
+          hcfree (lines_buf);
+
+          return -1;
+        }
 
         tuning_db_process_line (hashcat_ctx, search_name, "module_extra_tuningdb_block", line_num);
 

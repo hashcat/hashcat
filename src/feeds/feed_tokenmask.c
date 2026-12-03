@@ -101,6 +101,11 @@ typedef struct tm_charset
 
   bool resolving;
 
+  // Set when the arena or the offset table could not grow. Nothing is added after that, and the
+  // charset is refused once it is complete.
+
+  bool failed;
+
   // Where this charset's tokens sit in the device pool, for a position that draws from it on the device
   // engine. Set only for a charset a cell slot reaches: a charset only the host front reads stays in
   // the arena and never enters the pool, so a large token file named by a front position costs no pool.
@@ -232,14 +237,24 @@ typedef struct tm_thread
 
 static void tm_cs_add (tm_charset_t *cs, const u8 *buf, const u32 len)
 {
+  if (cs->failed == true) return;
+
   if ((cs->arena_len + len) > cs->arena_alloc)
   {
     u64 want = (cs->arena_alloc == 0) ? 4096 : (cs->arena_alloc * 2);
 
     want = MAX (want, cs->arena_len + len);
 
-    cs->arena = (u8 *) hcrealloc (cs->arena, cs->arena_alloc, want - cs->arena_alloc);
+    u8 *arena = (u8 *) hcrealloc (cs->arena, cs->arena_alloc, want - cs->arena_alloc);
 
+    if (arena == NULL)
+    {
+      cs->failed = true;
+
+      return;
+    }
+
+    cs->arena       = arena;
     cs->arena_alloc = want;
   }
 
@@ -247,8 +262,16 @@ static void tm_cs_add (tm_charset_t *cs, const u8 *buf, const u32 len)
   {
     const u32 want = (cs->alloc == 0) ? 64 : (cs->alloc * 2);
 
-    cs->off = (u32 *) hcrealloc (cs->off, cs->alloc * sizeof (u32), (want - cs->alloc) * sizeof (u32));
+    u32 *off = (u32 *) hcrealloc (cs->off, cs->alloc * sizeof (u32), (want - cs->alloc) * sizeof (u32));
 
+    if (off == NULL)
+    {
+      cs->failed = true;
+
+      return;
+    }
+
+    cs->off   = off;
     cs->alloc = want;
   }
 
@@ -269,12 +292,22 @@ static void tm_cs_add (tm_charset_t *cs, const u8 *buf, const u32 len)
 
 static void tm_cs_finish (tm_charset_t *cs)
 {
+  if (cs->failed == true) return;
+
   if ((cs->cnt + 1) > cs->alloc)
   {
     const u32 want = cs->alloc + 1;
 
-    cs->off = (u32 *) hcrealloc (cs->off, cs->alloc * sizeof (u32), (want - cs->alloc) * sizeof (u32));
+    u32 *off = (u32 *) hcrealloc (cs->off, cs->alloc * sizeof (u32), (want - cs->alloc) * sizeof (u32));
 
+    if (off == NULL)
+    {
+      cs->failed = true;
+
+      return;
+    }
+
+    cs->off   = off;
     cs->alloc = want;
   }
 
@@ -473,8 +506,18 @@ static bool tm_cs_load_file (tm_global_t *tg, tm_charset_t *cs, HCFILE *fp, cons
     {
       const u64 want = (alloc == 0) ? 65536 : (alloc * 2);
 
-      buf = (u8 *) hcrealloc (buf, alloc, want - alloc);
+      u8 *buf_new = (u8 *) hcrealloc (buf, alloc, want - alloc);
 
+      if (buf_new == NULL)
+      {
+        snprintf (err_buf, err_size, "tokenmask: out of memory reading '%s'", path);
+
+        hcfree (buf);
+
+        return false;
+      }
+
+      buf   = buf_new;
       alloc = want;
     }
 
@@ -733,6 +776,13 @@ static int tm_charset_get (tm_global_t *tg, const tm_cs_kind_t kind, const u32 i
   if (rc == false) return -1;
 
   tm_cs_finish (cs);
+
+  if (cs->failed == true)
+  {
+    snprintf (err_buf, err_size, "tokenmask: out of memory building a charset");
+
+    return -1;
+  }
 
   if (cs->cnt == 0)
   {
@@ -1240,8 +1290,9 @@ const int GENERIC_PLUGIN_OPTIONS = GENERIC_PLUGIN_OPTIONS_MASK
                                  | GENERIC_PLUGIN_OPTIONS_DEVICE
                                  | GENERIC_PLUGIN_OPTIONS_EXPLAIN;
 
-// A fresh mask at the end of the list, the list grown if it was full. The returned pointer is good
-// until the next call, which may move the list, so it is filled before another mask is added.
+// A fresh mask at the end of the list, the list grown if it was full, or NULL if it could not grow.
+// The returned pointer is good until the next call, which may move the list, so it is filled before
+// another mask is added.
 
 static tm_mask_t *tm_mask_add (tm_global_t *tg)
 {
@@ -1249,8 +1300,11 @@ static tm_mask_t *tm_mask_add (tm_global_t *tg)
   {
     const u32 want = (tg->mask_alloc == 0) ? 8 : (tg->mask_alloc * 2);
 
-    tg->masks = (tm_mask_t *) hcrealloc (tg->masks, (u64) tg->mask_alloc * sizeof (tm_mask_t), (u64) (want - tg->mask_alloc) * sizeof (tm_mask_t));
+    tm_mask_t *masks = (tm_mask_t *) hcrealloc (tg->masks, (u64) tg->mask_alloc * sizeof (tm_mask_t), (u64) (want - tg->mask_alloc) * sizeof (tm_mask_t));
 
+    if (masks == NULL) return NULL;
+
+    tg->masks      = masks;
     tg->mask_alloc = want;
   }
 
@@ -1399,6 +1453,13 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
   for (u32 k = kmin; k <= kmax; k++)
   {
     tm_mask_t *m = tm_mask_add (tg);
+
+    if (m == NULL)
+    {
+      error_set (global_ctx, "tokenmask: out of memory");
+
+      return false;
+    }
 
     m->pos_cnt = k;
 

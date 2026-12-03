@@ -481,6 +481,23 @@ char *first_file_in_directory (const char *path)
   return NULL;
 }
 
+// What scan_directory () had collected when an allocation failed, given back. A caller cannot tell a
+// list cut short from a complete one, so it gets no list at all.
+
+static void scan_directory_fail (char **files, const size_t num_files, char *tmp_path)
+{
+  for (size_t i = 0; i < num_files; i++) hcfree (files[i]);
+
+  hcfree (files);
+  hcfree (tmp_path);
+
+  errno = ENOMEM;
+}
+
+// A directory that cannot be opened, or holds nothing, gives a list holding only the terminating NULL.
+// NULL itself means the list did not fit in memory, with errno set to ENOMEM, and the caller has to
+// stop rather than take it for an empty directory.
+
 char **scan_directory (const char *path)
 {
   char *tmp_path = hcstrdup (path);
@@ -541,7 +558,20 @@ char **scan_directory (const char *path)
       }
       else
       {
-        files = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+        char **files_new = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+
+        if (files_new == NULL)
+        {
+          hcfree (path_file);
+
+          closedir (d);
+
+          scan_directory_fail (files, num_files, tmp_path);
+
+          return NULL;
+        }
+
+        files = files_new;
 
         files[num_files] = path_file;
 
@@ -553,14 +583,32 @@ char **scan_directory (const char *path)
   }
   else if (errno == ENOTDIR)
   {
-    files = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+    char **files_new = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+
+    if (files_new == NULL)
+    {
+      scan_directory_fail (files, num_files, tmp_path);
+
+      return NULL;
+    }
+
+    files = files_new;
 
     files[num_files] = hcstrdup (path);
 
     num_files++;
   }
 
-  files = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+  char **files_new = (char **) hcrealloc (files, (num_files + 1) * sizeof (char *), sizeof (char *));
+
+  if (files_new == NULL)
+  {
+    scan_directory_fail (files, num_files, tmp_path);
+
+    return NULL;
+  }
+
+  files = files_new;
 
   files[num_files] = NULL;
 

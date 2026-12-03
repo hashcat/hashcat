@@ -78,6 +78,15 @@ int tuning_db_init (hashcat_ctx_t *hashcat_ctx)
 
   char **tuning_db_files = scan_directory (tuning_db_folder);
 
+  if (tuning_db_files == NULL)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", tuning_db_folder, strerror (errno));
+
+    hcfree (tuning_db_folder);
+
+    return -1;
+  }
+
   hcfree (tuning_db_folder);
 
   for (int i = 0; tuning_db_files[i] != NULL; i++)
@@ -135,6 +144,21 @@ int tuning_db_init (hashcat_ctx_t *hashcat_ctx)
 
       if (line_buf[0] == '#') continue;
 
+      if (tuning_db_reserve (hashcat_ctx) == false)
+      {
+        event_log_error (hashcat_ctx, "%s: Cannot allocate memory for line %d.", tuning_db_file, line_num);
+
+        hcfree (buf);
+
+        hc_fclose (&fp);
+
+        for (int j = i; tuning_db_files[j] != NULL; j++) hcfree (tuning_db_files[j]);
+
+        hcfree (tuning_db_files);
+
+        return -1;
+      }
+
       tuning_db_process_line (hashcat_ctx, line_buf, tuning_db_file, line_num);
     }
 
@@ -186,24 +210,45 @@ void tuning_db_destroy (hashcat_ctx_t *hashcat_ctx)
   memset (tuning_db, 0, sizeof (tuning_db_t));
 }
 
-bool tuning_db_process_line (hashcat_ctx_t *hashcat_ctx, const char *line_buf, const char *source, const int line_num)
+// Room for the alias or the entry the next line may add. tuning_db_process_line () returns false for
+// an invalid line and for one that does not fit alike, so its callers ask here first and stop on a
+// line that does not fit rather than skip it.
+
+bool tuning_db_reserve (hashcat_ctx_t *hashcat_ctx)
 {
-  tuning_db_t           *tuning_db          = hashcat_ctx->tuning_db;
-  user_options_extra_t  *user_options_extra = hashcat_ctx->user_options_extra;
+  tuning_db_t *tuning_db = hashcat_ctx->tuning_db;
 
   #define ADD_DB_ENTRIES 1
 
   if (tuning_db->alias_cnt == tuning_db->alias_alloc)
   {
-    tuning_db->alias_buf    = (tuning_db_alias_t *) hcrealloc (tuning_db->alias_buf, tuning_db->alias_alloc * sizeof (tuning_db_alias_t), ADD_DB_ENTRIES * sizeof (tuning_db_alias_t));
+    tuning_db_alias_t *alias_buf = (tuning_db_alias_t *) hcrealloc (tuning_db->alias_buf, tuning_db->alias_alloc * sizeof (tuning_db_alias_t), ADD_DB_ENTRIES * sizeof (tuning_db_alias_t));
+
+    if (alias_buf == NULL) return false;
+
+    tuning_db->alias_buf    = alias_buf;
     tuning_db->alias_alloc += ADD_DB_ENTRIES;
   }
 
   if (tuning_db->entry_cnt == tuning_db->entry_alloc)
   {
-    tuning_db->entry_buf    = (tuning_db_entry_t *) hcrealloc (tuning_db->entry_buf, tuning_db->entry_alloc * sizeof (tuning_db_entry_t), ADD_DB_ENTRIES * sizeof (tuning_db_entry_t));
+    tuning_db_entry_t *entry_buf = (tuning_db_entry_t *) hcrealloc (tuning_db->entry_buf, tuning_db->entry_alloc * sizeof (tuning_db_entry_t), ADD_DB_ENTRIES * sizeof (tuning_db_entry_t));
+
+    if (entry_buf == NULL) return false;
+
+    tuning_db->entry_buf    = entry_buf;
     tuning_db->entry_alloc += ADD_DB_ENTRIES;
   }
+
+  return true;
+}
+
+bool tuning_db_process_line (hashcat_ctx_t *hashcat_ctx, const char *line_buf, const char *source, const int line_num)
+{
+  tuning_db_t           *tuning_db          = hashcat_ctx->tuning_db;
+  user_options_extra_t  *user_options_extra = hashcat_ctx->user_options_extra;
+
+  if (tuning_db_reserve (hashcat_ctx) == false) return false;
 
   char *buf = hcstrdup (line_buf);
 

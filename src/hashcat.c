@@ -1092,7 +1092,7 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
 
   if (induct_ctx->induction_dictionaries_cnt == 0)
   {
-    induct_ctx_scan (hashcat_ctx);
+    if (induct_ctx_scan (hashcat_ctx) == -1) return -1;
 
     bool induct_stop = false;
 
@@ -1133,7 +1133,7 @@ static int inner2_loop (hashcat_ctx_t *hashcat_ctx)
 
       // induct_ctx_scan () owns the previous scan now, strings included
 
-      induct_ctx_scan (hashcat_ctx);
+      if (induct_ctx_scan (hashcat_ctx) == -1) return -1;
     }
   }
 
@@ -1457,11 +1457,21 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
       loopback_write_open (hashcat_ctx);
     }
 
-    potfile_remove_parse (hashcat_ctx);
+    // a potfile that exists but cannot be read would otherwise have its hashes cracked again and
+    // appended a second time
+
+    const int rc_potfile = potfile_remove_parse (hashcat_ctx);
 
     if (user_options->loopback == true)
     {
       loopback_write_close (hashcat_ctx);
+    }
+
+    if (rc_potfile == -1)
+    {
+      outer_loop_destroy (hashcat_ctx);
+
+      return -1;
     }
 
     EVENT (EVENT_POTFILE_REMOVE_PARSE_POST);
@@ -1506,11 +1516,11 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
       return -1;
     }
 
-    outfile_write_close (hashcat_ctx);
+    const int rc_outfile = outfile_write_close (hashcat_ctx);
 
     outer_loop_destroy (hashcat_ctx);
 
-    return 0;
+    return rc_outfile;
   }
 
   if (user_options->left == true)
@@ -1526,11 +1536,11 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
       return -1;
     }
 
-    outfile_write_close (hashcat_ctx);
+    const int rc_outfile = outfile_write_close (hashcat_ctx);
 
     outer_loop_destroy (hashcat_ctx);
 
-    return 0;
+    return rc_outfile;
   }
 
   /**
@@ -2344,9 +2354,10 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
 
   EVENT (EVENT_INNERLOOP1_FINISHED);
 
-  // finalize potfile
+  // finalize potfile. zlib writes the end of a gzip potfile only now, so this can still fail after
+  // every crack was reported, and the run must not then end as if it had succeeded.
 
-  potfile_write_close (hashcat_ctx);
+  if (potfile_write_close (hashcat_ctx) == -1) myerror (hashcat_ctx);
 
   // finalize backend session
 
@@ -2835,6 +2846,7 @@ static void autodetect_hashmode_test_destroy (hashes_t *hashes, void *digest, sa
   // hashes carries a pointer to each of these for the probe's own sake, and they are gone now.
 
   hashes->hashes_buf     = NULL;
+  hashes->hashes_cnt     = 0;
   hashes->digests_buf    = NULL;
   hashes->salts_buf      = NULL;
   hashes->esalts_buf     = NULL;
@@ -2945,6 +2957,7 @@ static void autodetect_hashmode_test (hashcat_ctx_t *hashcat_ctx, const u32 hits
   }
 
   hashes->hashes_buf     = hashes_buf;
+  hashes->hashes_cnt     = HASHES_IN_BINARY;
   hashes->digests_buf    = digest;
   hashes->salts_buf      = salt;
   hashes->esalts_buf     = esalt;

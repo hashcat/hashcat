@@ -757,7 +757,19 @@ int bitmap_ctx_init (hashcat_ctx_t *hashcat_ctx)
   u32 *bitmap_s2_c = (u32 *) hcmalloc (bitmap_size);
   u32 *bitmap_s2_d = (u32 *) hcmalloc (bitmap_size);
 
-  if (!bitmap_s1_a || !bitmap_s1_b || !bitmap_s1_c || !bitmap_s1_d || !bitmap_s2_a || !bitmap_s2_b || !bitmap_s2_c || !bitmap_s2_d) return -1;
+  if ((bitmap_s1_a == NULL) || (bitmap_s1_b == NULL) || (bitmap_s1_c == NULL) || (bitmap_s1_d == NULL) || (bitmap_s2_a == NULL) || (bitmap_s2_b == NULL) || (bitmap_s2_c == NULL) || (bitmap_s2_d == NULL))
+  {
+    hcfree (bitmap_s1_a);
+    hcfree (bitmap_s1_b);
+    hcfree (bitmap_s1_c);
+    hcfree (bitmap_s1_d);
+    hcfree (bitmap_s2_a);
+    hcfree (bitmap_s2_b);
+    hcfree (bitmap_s2_c);
+    hcfree (bitmap_s2_d);
+
+    return -1;
+  }
 
   u32 *bitmap_tabs[BITMAP_TABLE_CNT] = { bitmap_s1_a, bitmap_s1_b, bitmap_s1_c, bitmap_s1_d, bitmap_s2_a, bitmap_s2_b, bitmap_s2_c, bitmap_s2_d };
 

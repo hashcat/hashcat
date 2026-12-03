@@ -1169,6 +1169,13 @@ ifeq ($(MAINTAINER_MODE),0)
 SIMD_LINUX              := -mavx2
 SIMD_WIN                := -mavx2
 
+# on an ARM host the LINUX compiler builds for ARM, the same assumption the sse2neon flags above make,
+# and -mavx2 is an x86 option it refuses. NEON is part of the aarch64 baseline and needs no flag.
+
+ifeq ($(IS_ARM),1)
+SIMD_LINUX              :=
+endif
+
 ifneq ($(MCPU),)
 # the same core the frontend is built for, or the three bridges below would be the one part of the
 # artifact still built for the machine that compiled it
@@ -1456,11 +1463,17 @@ obj/api.c: $(API_HEADER_ROOTS)
 ARRANGEMENT             := SHARED=$(SHARED) PLUGIN_ABI=$(MODULE_INTERFACE_VERSION) PLUGINS=$(PLUGIN_PLATFORM_so)
 ARRANGEMENT             += INSTALL_FOLDER=$(INSTALL_FOLDER) SHARED_FOLDER=$(SHARED_FOLDER) DOCUMENT_FOLDER=$(DOCUMENT_FOLDER) LIBRARY_FOLDER=$(LIBRARY_FOLDER) PLUGINS_FOLDER=$(PLUGINS_FOLDER)
 
+# the compiler and its flags decide an object as much as any switch above does, so make DEBUG=2 or
+# CC=clang on top of an existing build rebuilds it instead of keeping the objects the last one wrote.
+# A flag may carry a quote, so the recipe below hands the text to the shell in single quotes.
+
+ARRANGEMENT             += $(foreach P,$(PLATFORMS),CC_$(P)=$(CC_$(P)) CFLAGS_$(P)=$(CFLAGS_$(P)) LFLAGS_$(P)=$(LFLAGS_$(P)))
+
 .PHONY: FORCE
 FORCE:
 
 obj/arrangement: FORCE
-	@printf '%s\n' "$(ARRANGEMENT)" | cmp -s - $@ || printf '%s\n' "$(ARRANGEMENT)" > $@
+	@printf '%s\n' '$(subst ','\'',$(ARRANGEMENT))' | cmp -s - $@ || printf '%s\n' '$(subst ','\'',$(ARRANGEMENT))' > $@
 
 ##
 ## Rules: the core

@@ -36,6 +36,7 @@ HC_PLUGIN_API off_t  hc_ftell     (HCFILE *fp);
 HC_PLUGIN_API int    hc_fgetc     (HCFILE *fp);
 HC_PLUGIN_API int    hc_feof      (HCFILE *fp);
 HC_PLUGIN_API void   hc_fflush    (HCFILE *fp);
+HC_PLUGIN_API int    hc_ferror    (HCFILE *fp);
 HC_PLUGIN_API int    hc_fsync     (HCFILE *fp);
 HC_PLUGIN_API int    hc_fclose    (HCFILE *fp);
 HC_PLUGIN_API int    hc_fputc     (int c, HCFILE *fp);

@@ -387,6 +387,10 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
 
     if (nread == 0) break;
 
+    // hashes->hashes_cnt entries were allocated, and under autodetect a file can hold more records than that
+
+    if ((u32) hashes_cnt >= hashes->hashes_cnt) break;
+
     memset (hashes_buf[hashes_cnt].salt, 0, sizeof (salt_t));
 
     memset (hashes_buf[hashes_cnt].esalt, 0, sizeof (wpa_eapol_t));
@@ -399,38 +403,34 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
       wpa_eapol->message_pair      = (u8)  module_option_u32 (user_options, OPTION_EAPOL_MESSAGE_PAIR);
     }
 
-    if (wpa_eapol->message_pair & (1 << 4))
+    hash_t *hash = &hashes_buf[hashes_cnt];
+
+    const int parser_status = module_hash_decode (hashconfig, hash->digest, hash->salt, hash->esalt, hash->hook_salt, hash->hash_info, in, sizeof (hccapx_t));
+
+    if (parser_status != PARSER_OK) continue;
+
+    // the flags below need the record's own message pair, which module_hash_decode () stores.
+    // An explicit --nonce-error-corrections wins over bits 4 and 7, as in mode 22000.
+
+    if (module_option_given (user_options, OPTION_NONCE_ERROR_CORRECTIONS) == true)
+    {
+      wpa_eapol->nonce_error_corrections = module_option_u32 (user_options, OPTION_NONCE_ERROR_CORRECTIONS);
+    }
+    else if ((wpa_eapol->message_pair & (1 << 4)) != 0)
     {
       // ap-less attack detected, nc not needed
 
       wpa_eapol->nonce_error_corrections = 0;
     }
+    else if ((wpa_eapol->message_pair & (1 << 7)) != 0)
+    {
+      // replaycount not checked, nc needed
+
+      wpa_eapol->nonce_error_corrections = NONCE_ERROR_CORRECTIONS;
+    }
     else
     {
-      if (wpa_eapol->message_pair & (1 << 7))
-      {
-        // replaycount not checked, nc needed
-
-        wpa_eapol->nonce_error_corrections = NONCE_ERROR_CORRECTIONS;
-
-        if (module_option_given (user_options, OPTION_NONCE_ERROR_CORRECTIONS) == true)
-        {
-          wpa_eapol->nonce_error_corrections = module_option_u32 (user_options, OPTION_NONCE_ERROR_CORRECTIONS);
-        }
-      }
-      else
-      {
-        // replaycount checked, nc not needed, but we allow user overwrites
-
-        if (module_option_given (user_options, OPTION_NONCE_ERROR_CORRECTIONS) == true)
-        {
-          wpa_eapol->nonce_error_corrections = module_option_u32 (user_options, OPTION_NONCE_ERROR_CORRECTIONS);
-        }
-        else
-        {
-          wpa_eapol->nonce_error_corrections = 0;
-        }
-      }
+      wpa_eapol->nonce_error_corrections = 0;
     }
 
     // now some optimization related to replay counter endianess
@@ -452,12 +452,6 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
       wpa_eapol->detected_le = 0;
       wpa_eapol->detected_be = 1;
     }
-
-    hash_t *hash = &hashes_buf[hashes_cnt];
-
-    const int parser_status = module_hash_decode (hashconfig, hash->digest, hash->salt, hash->esalt, hash->hook_salt, hash->hash_info, in, sizeof (hccapx_t));
-
-    if (parser_status != PARSER_OK) continue;
 
     hashes_cnt++;
   }
@@ -533,7 +527,7 @@ static bool module_potfile_custom_check (MAYBE_UNUSED const hashconfig_t *hashco
 
   if (wpa_eapol_db->essid_len != wpa_eapol_entry->essid_len) return false;
 
-  if (strcmp ((const char *) wpa_eapol_db->essid, (const char *) wpa_eapol_entry->essid)) return false;
+  if (memcmp (wpa_eapol_db->essid, wpa_eapol_entry->essid, wpa_eapol_db->essid_len) != 0) return false;
 
   const wpa_pbkdf2_tmp_t *wpa_pbkdf2_tmp = (const wpa_pbkdf2_tmp_t *) entry_tmps;
 
@@ -753,7 +747,9 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   u8 message_pair_orig = in.message_pair;
 
-  in.message_pair &= 0x7f; // ignore the highest bit (it is used to indicate if the replay counters did match)
+  // bits 0 to 2 hold the pair number and bits 4 to 7 are flags
+
+  in.message_pair &= 0x07;
 
   if (wpa_eapol->message_pair_chgd == true)
   {

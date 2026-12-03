@@ -35,7 +35,11 @@ static int straight_ctx_add_wl (hashcat_ctx_t *hashcat_ctx, const char *dict)
 
   if (straight_ctx->dicts_avail == straight_ctx->dicts_cnt)
   {
-    straight_ctx->dicts = (char **) hcrealloc (straight_ctx->dicts, straight_ctx->dicts_avail * sizeof (char *), INCR_DICTS * sizeof (char *));
+    char **dicts = (char **) hcrealloc (straight_ctx->dicts, straight_ctx->dicts_avail * sizeof (char *), INCR_DICTS * sizeof (char *));
+
+    if (dicts == NULL) return -1;
+
+    straight_ctx->dicts = dicts;
 
     straight_ctx->dicts_avail += INCR_DICTS;
   }
@@ -254,6 +258,13 @@ static int straight_ctx_add_workv (hashcat_ctx_t *hashcat_ctx, const int from, c
     }
 
     char **dictionary_files = scan_directory (l0_filename);
+
+    if (dictionary_files == NULL)
+    {
+      event_log_error (hashcat_ctx, "%s: %s", l0_filename, strerror (errno));
+
+      return -1;
+    }
 
     if (dictionary_files != NULL)
     {

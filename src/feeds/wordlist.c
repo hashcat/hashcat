@@ -171,7 +171,16 @@ static bool source_add (generic_global_ctx_t *global_ctx, feed_global_t *feed_gl
 
   if (s.st_size == 0) return true;
 
-  feed_global->sources = hcrealloc (feed_global->sources, feed_global->sources_cnt * sizeof (feed_source_t), sizeof (feed_source_t));
+  feed_source_t *sources = (feed_source_t *) hcrealloc (feed_global->sources, feed_global->sources_cnt * sizeof (feed_source_t), sizeof (feed_source_t));
+
+  if (sources == NULL)
+  {
+    error_set (global_ctx, "%s: out of memory", path);
+
+    return false;
+  }
+
+  feed_global->sources = sources;
 
   feed_source_t *source = &feed_global->sources[feed_global->sources_cnt];
 
