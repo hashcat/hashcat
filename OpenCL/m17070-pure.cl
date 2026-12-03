@@ -263,9 +263,11 @@ KERNEL_FQ KERNEL_FA void m17070_loop (KERN_ATTR_TMPS_ESALT (gpg_tmp_t, gpg_t))
 
   // Only for the attacks whose launch holds one password length, which are a mask and a length
   // sorted straight run. With lengths mixed, a warp runs this body and the one below it, which
-  // measured 27 percent off a combinator run. ATTACK_KERN 0 is straight and 3 is brute force.
+  // measured 27 percent off a combinator run and 30 off a straight one with the sort turned off.
+  // ATTACK_KERN 0 is straight and 3 is brute force. Attack mode 9 is association, which is a
+  // straight kern that length_sort_possible () in src/backend.c refuses to sort, so it is out too.
 
-  #if (ATTACK_KERN == 0) || (ATTACK_KERN == 3)
+  #if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
 
   // When salted_pw_len divides 64 every 64 byte block of the message is the same bytes, the ones
   // the stream starts on, and a block that does not change is what lets the compiler lift the

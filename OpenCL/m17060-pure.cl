@@ -99,7 +99,7 @@ DECLSPEC void memzero_be_S (PRIVATE_AS u32 *block, const u32 start_offset, const
   }
 }
 
-#if (ATTACK_KERN == 0) || (ATTACK_KERN == 3)
+#if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
 
 // The 64 bytes of the S2K message that begin at byte stream_pos of the repeated salt||pw. Its
 // caller needs it once per launch, so it reads the stream out of global memory rather than copying.
@@ -283,9 +283,11 @@ KERNEL_FQ KERNEL_FA void m17060_loop (KERN_ATTR_TMPS_ESALT (gpg_tmp_t, gpg_t))
 
   // Only for the attacks whose launch holds one password length, which are a mask and a length
   // sorted straight run. With lengths mixed, a warp runs this body and the one below it, which
-  // measured 27 percent off a combinator run. ATTACK_KERN 0 is straight and 3 is brute force.
+  // measured 27 percent off a combinator run and 30 off a straight one with the sort turned off.
+  // ATTACK_KERN 0 is straight and 3 is brute force. Attack mode 9 is association, which is a
+  // straight kern that length_sort_possible () in src/backend.c refuses to sort, so it is out too.
 
-  #if (ATTACK_KERN == 0) || (ATTACK_KERN == 3)
+  #if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
 
   // When salted_pw_len divides 64, block k of the pass begins at the same stream position for
   // every k from 1 on, so one block serves the whole pass, and a block that does not change is
