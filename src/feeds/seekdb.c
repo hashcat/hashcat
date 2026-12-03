@@ -391,14 +391,16 @@ static bool seekdb_save (const char *path, const char *wordlist, const u64 line_
 
   for (size_t i = (size_t) header_len; i < (size_t) SEEKDB_HEADER_SIZE; i++) header[i] = '\n';
 
-  char tmp[1024];
+  char *tmp = NULL;
 
-  snprintf (tmp, sizeof (tmp), "%s.tmp.%016" PRIx64, path, hc_tmp_tag ());
+  hc_asprintf (&tmp, "%s.tmp.%016" PRIx64, path, hc_tmp_tag ());
 
   HCFILE fp;
 
   if (hc_fopen (&fp, tmp, "wb") == false)
   {
+    hcfree (tmp);
+
     return false;
   }
 
@@ -422,6 +424,8 @@ static bool seekdb_save (const char *path, const char *wordlist, const u64 line_
   {
     remove (tmp);
 
+    hcfree (tmp);
+
     return false;
   }
 
@@ -435,8 +439,12 @@ static bool seekdb_save (const char *path, const char *wordlist, const u64 line_
   {
     remove (tmp);
 
+    hcfree (tmp);
+
     return false;
   }
+
+  hcfree (tmp);
 
   return true;
 }

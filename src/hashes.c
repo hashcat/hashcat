@@ -6565,6 +6565,10 @@ int hashes_init_zerohash (hashcat_ctx_t *hashcat_ctx)
 
     if (rc == 0)
     {
+      // the potfile already cracked this hash, keep its pw_buf and do not count it twice
+
+      if (next->cracked_pot == 1) continue;
+
       next->pw_buf = (char *) hcmalloc (1);
       next->pw_len = 0;
 

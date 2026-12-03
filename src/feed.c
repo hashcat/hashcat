@@ -658,9 +658,18 @@ static void feed_optv_add (feed_optv_t *o, const char *fmt, ...)
   va_list ap;
   va_start (ap, fmt);
 
-  vsnprintf (buf, sizeof (buf), fmt, ap);
+  const int len = vsnprintf (buf, sizeof (buf), fmt, ap);
 
   va_end (ap);
+
+  // A cut option is a different option, and the include path is one of them.
+
+  if ((len < 0) || (len >= (int) sizeof (buf)))
+  {
+    o->ovf = true;
+
+    return;
+  }
 
   o->v[o->c] = hcstrdup (buf);
 
@@ -970,13 +979,18 @@ static void feed_gpu_cache_write (const char *path, const void *buf, const size_
 {
   if (len == 0) return;
 
-  char tmp[1024];
+  char *tmp = NULL;
 
-  snprintf (tmp, sizeof (tmp), "%s.tmp.%016" PRIx64, path, hc_tmp_tag ());
+  hc_asprintf (&tmp, "%s.tmp.%016" PRIx64, path, hc_tmp_tag ());
 
   HCFILE fp;
 
-  if (hc_fopen (&fp, tmp, "wb") == false) return;
+  if (hc_fopen (&fp, tmp, "wb") == false)
+  {
+    hcfree (tmp);
+
+    return;
+  }
 
   const size_t put = hc_fwrite (buf, 1, len, &fp);
 
@@ -986,6 +1000,8 @@ static void feed_gpu_cache_write (const char *path, const void *buf, const size_
   if (put != len)
   {
     remove (tmp);
+
+    hcfree (tmp);
 
     return;
   }
@@ -997,6 +1013,8 @@ static void feed_gpu_cache_write (const char *path, const void *buf, const size_
   #endif
 
   if (rename (tmp, path) != 0) remove (tmp);
+
+  hcfree (tmp);
 }
 
 // Read through cpath_real rather than through INCLUDE_PATH, because those two are deliberately
@@ -1007,11 +1025,15 @@ static char *feed_gpu_source_read (hashcat_ctx_t *hashcat_ctx, const char *kerne
 {
   const folder_config_t *folder_config = hashcat_ctx->folder_config;
 
-  char path[1024];
+  char *path = NULL;
 
-  snprintf (path, sizeof (path), "%s/%s", folder_config->cpath_real, kernel_file);
+  hc_asprintf (&path, "%s/%s", folder_config->cpath_real, kernel_file);
 
-  return feed_file_read (path, out_len);
+  char *buf = feed_file_read (path, out_len);
+
+  hcfree (path);
+
+  return buf;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1745,9 +1767,9 @@ feed_gpu_t *feed_gpu_init (hashcat_ctx_t *hashcat_ctx, const int device_id, cons
 
   feed_gpu_cache_key (hashcat_ctx, device_param, desc->name, opts, source, source_len, key, sizeof (key));
 
-  char cache_file[1024];
+  char *cache_file = NULL;
 
-  snprintf (cache_file, sizeof (cache_file), "%s/kernels/feed_%s.%s.kernel", folder_config->cache_dir, desc->name, key);
+  hc_asprintf (&cache_file, "%s/kernels/feed_%s.%s.kernel", folder_config->cache_dir, desc->name, key);
 
   feed_gpu_t *gp = (feed_gpu_t *) hcmalloc (sizeof (feed_gpu_t));
 
@@ -1852,6 +1874,7 @@ feed_gpu_t *feed_gpu_init (hashcat_ctx_t *hashcat_ctx, const int device_id, cons
     feed_device_unbind (hashcat_ctx, device_param);
   }
 
+  hcfree (cache_file);
   hcfree (opts);
   hcfree (source);
 
