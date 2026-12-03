@@ -1200,6 +1200,76 @@ static int fill_generic (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_p
   return 0;
 }
 
+// hcwl bulk delivery: the device-side counterpart to the host feed. For the device's assigned word
+// range it stages the covering front-coded blocks into the batch's compressed buffer plus the block
+// directory, and sets the emit window so gpu_decompress_fc writes only the assigned words. One batch
+// per call; an empty batch (keyspace exhausted) ends the pipeline. The layout pointers come from the
+// feed's own mapping via generic_global_ctx (feed_hcwl.c global_init).
+
+typedef struct hcwl_fill_state
+{
+  const u8  *stream;
+  const u64 *dir;
+  u64        block_size;
+  u64        num_blocks;
+  u64        num_words;
+
+} hcwl_fill_state_t;
+
+static int fill_hcwl (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pw_batch_t *batch, void *state)
+{
+  const hcwl_fill_state_t *hf = (const hcwl_fill_state_t *) state;
+
+  hc_timer_t timer_feed;
+
+  pipe_mark (&timer_feed);
+
+  const u64 work_cnt = get_work (hashcat_ctx, device_param, (u64) -1);
+
+  if (work_cnt == 0)
+  {
+    pipe_acc (device_param, PIPE_FEED, &timer_feed);
+
+    return 0;   // empty batch (pw_batch_reset left pws_cnt and words_fin at 0) ends the pipeline
+  }
+
+  const u64 K         = hf->block_size;
+  const u64 words_off = u128_lo (device_param->words_off);
+
+  const u64 b_start = words_off / K;
+  const u64 b_end   = (words_off + work_cnt - 1) / K;   // inclusive; within the keyspace by get_work
+  const u64 nblocks = (b_end - b_start) + 1;
+
+  const u64 comp_base  = hf->dir[b_start];
+  const u64 comp_bytes = hf->dir[b_end + 1] - comp_base;
+
+  memcpy (batch->pws_comp, hf->stream + comp_base, comp_bytes);
+
+  const u64 last_block_words = hf->num_words - ((hf->num_blocks - 1) * K);
+
+  for (u64 i = 0; i < nblocks; i++)
+  {
+    const u64 b = b_start + i;
+
+    batch->pws_idx[i].off = (u32) (hf->dir[b] - comp_base);
+    batch->pws_idx[i].cnt = (u32) ((b == (hf->num_blocks - 1)) ? last_block_words : K);
+    batch->pws_idx[i].len = (u32) (i * K);
+  }
+
+  batch->pws_cnt   = work_cnt;
+  batch->words_off = device_param->words_off;
+  batch->words_fin = device_param->words_off + work_cnt;
+
+  batch->hcwl_active     = true;
+  batch->hcwl_nblocks    = nblocks;
+  batch->hcwl_comp_bytes = comp_bytes;
+  batch->hcwl_emit_lo    = words_off - (b_start * K);
+
+  pipe_acc (device_param, PIPE_FEED, &timer_feed);
+
+  return 0;
+}
+
 // Take batches off the pipeline and launch them until the producer runs dry. Every attack mode does
 // this the same way, which is what pwpipe.h means by the producer being a callback: the mode chooses
 // what fills a batch, not what happens to it afterwards.
@@ -1281,6 +1351,12 @@ static int pipe_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
     device_param->pws_idx  = batch->pws_idx;
     device_param->pws_comp = batch->pws_comp;
     device_param->pws_cnt  = pws_cnt;
+
+    device_param->hcwl_active     = batch->hcwl_active;
+    device_param->hcwl_nblocks    = batch->hcwl_nblocks;
+    device_param->hcwl_comp_bytes = batch->hcwl_comp_bytes;
+    device_param->hcwl_emit_lo    = batch->hcwl_emit_lo;
+    device_param->hcwl_emit_cnt   = pws_cnt;
 
     device_param->pcfg_cells_buf  = batch->pcfg_cells;
     device_param->pcfg_wmap_buf   = batch->pcfg_wmap;
@@ -1800,9 +1876,69 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       gf.flush_off = 0;
       gf.flush_cnt = 0;
 
+      // GPU bulk decode: a packed .hcwl container the feed flagged decodable, straight dict with no
+      // base transform (-j/-k) and no rules yet. Everything else uses the host feed (fill_generic).
+
+      generic_ctx_t *base_ctx = &hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE];
+
+      hcwl_fill_state_t hfs;
+
+      bool hcwl_bulk = false;
+
+      // The base rule (-j) is applied host-side; the device decode skips it, so bulk is only safe when
+      // there is no base rule or it is the identity ":". -r rules are a device amplifier the hash kernel
+      // applies after the decode produces the base words, so they compose with bulk unchanged.
+
+      const bool base_rule_noop = (user_options_extra->rule_len_base == 0)
+        || ((user_options_extra->rule_len_base == 1) && (user_options_extra->rule_buf_base != NULL) && (user_options_extra->rule_buf_base[0] == ':'));
+
+      // The brain dedups by staging and hashing candidates host-side; the bulk device decode never
+      // materializes candidates on the host, so when the brain is active fall back to the host feed
+      // (feed_hcwl's thread_next decodes each word host-side), which the normal pipeline already feeds to
+      // the brain. The container is still decoded, just on the host, so correctness is kept and only the
+      // device-decode acceleration is given up for the brain session.
+
+      bool brain_bulk_block = false;
+
+      #ifdef WITH_BRAIN
+      brain_bulk_block = (hashcat_ctx->user_options->brain_client == true);
+      #endif
+
+      // --stdout prints candidates instead of hashing and reads them from the host-staged pw_t, which the
+      // bulk device decode never fills -- it would print empty buffers. Fall back to the host feed
+      // (thread_next decodes each word) so --stdout emits the real words.
+
+      if ((attack_kern == ATTACK_KERN_STRAIGHT)
+       && (base_ctx->global_ctx.bulk_ready == true)
+       && (base_rule_noop == true)
+       && (brain_bulk_block == false)
+       && (hashcat_ctx->user_options->stdout_flag == false))
+      {
+        hfs.stream     = base_ctx->global_ctx.bulk_stream;
+        hfs.dir        = base_ctx->global_ctx.bulk_dir;
+        hfs.block_size = base_ctx->global_ctx.bulk_block_size;
+        hfs.num_blocks = base_ctx->global_ctx.bulk_num_blocks;
+        hfs.num_words  = base_ctx->global_ctx.bulk_num_words;
+
+        hcwl_bulk = true;
+
+        // The coalesced decode kernel stages one block per lane in shared memory, so it accepts blocks of
+        // up to FCWL_K = 32 words (32 KB staging; K=64 would be 64 KB and fails to build) with words within
+        // FCWL_MAXW = 32 (both in OpenCL/shared.cl); any larger container uses the strided kernel.
+
+        device_param->hcwl_coalesced = (base_ctx->global_ctx.bulk_block_size <= 32) && (base_ctx->global_ctx.bulk_max_word_len <= 32);
+      }
+
       pw_pipe_t pipe;
 
-      pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_generic, &gf);
+      if (hcwl_bulk == true)
+      {
+        pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_hcwl, &hfs);
+      }
+      else
+      {
+        pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_generic, &gf);
+      }
 
       // One rejected base word stood for a whole amplifier's worth of candidates, and which amplifier
       // depends on the kernel exactly as it does for the wordlist reader.

@@ -338,3 +338,186 @@ KERNEL_FQ KERNEL_FA void m04000_sxx (KERN_ATTR_RULES ())
 }
 
 #endif
+
+// m04000_fcwl: the fused recipe decode-and-hash kernel, the device-side destination of an .hcwl
+// container on a straight attack. One thread owns one staged front-coded block: it decodes the block's
+// words in place, applies the rules, runs the recipe inline and compares, so each candidate is hashed
+// where it is decoded. No pw_t are staged for these words and run_cracker never runs over them.
+//
+// The container arrives in two dedicated arguments bound by run_fcwl_fused: fcwl_stream is the staged
+// compressed byte stream, fcwl_dir the per-block directory as pw_idx_t (off = the block's byte offset
+// into the stream, cnt = words in the block, len = the staged word index of the block's first word).
+// The launch sets gid_max to the staged block count, pws_pos to the global word index of the first
+// emitted word, and hcwl_emit_lo / hcwl_emit_cnt to the staged-word window this device emits.
+//
+// Every block is decoded in full to carry the front-coding prefix chain, but a word is hashed only when
+// it falls inside [emit_lo, emit_lo + emit_cnt), so an edge block shared with a neighbouring device is
+// re-decoded but never hashed twice. Mirrors m04000_mxx above and the strided gpu_decompress_fc in
+// shared.cl; packed encoding only, which the dispatcher verifies.
+
+#ifndef RECIPE_SXX_ONLY
+
+KERNEL_FQ KERNEL_FA void m04000_fcwl (KERN_ATTR_FCWL ())
+{
+  const u64 lid   = get_local_id (0);
+  const u64 block = get_global_id (0);
+
+  RECIPE_SHM_DECL
+
+  if (block >= GID_CNT) return;
+
+  /**
+   * recipe setup, once per block (mirrors m04000_mxx)
+   */
+
+  const u32 salt_len = salt_bufs[SALT_POS_HOST].salt_len;
+
+  u32 s[64] = { 0 };
+
+  for (u32 i = 0, idx = 0; i < salt_len; i += 4, idx += 1)
+  {
+    s[idx] = salt_bufs[SALT_POS_HOST].salt_buf[idx];
+  }
+
+  recipe_state_t st;
+
+  RECIPE_SHM_BIND (&st)
+
+  RECIPE_SALTD_BIND (&st, salt_bufs[SALT_POS_HOST])
+  RECIPE_FIELDS_BIND (&st, salt_bufs[SALT_POS_HOST])
+  RECIPE_GATE_BIND (&st, salt_bufs[SALT_POS_HOST])
+
+  recipe_prep (&st, s, salt_len);
+
+  #if defined RECIPE_OB && (RECIPE_OB > 1)
+  u32 ob_salt[RECIPE_OB_WORDS];
+
+  recipe_ob_prep (ob_salt, s, salt_len);
+  #elif defined RECIPE_OB
+  PRIVATE_AS const u32 *ob_salt = s;
+  #endif
+
+  /**
+   * decode the block and hash every emitted word
+   */
+
+  GLOBAL_AS const u8 *stream = (GLOBAL_AS const u8 *) fcwl_stream;
+
+  const u64 emit_lo    = kernel_param->hcwl_emit_lo;
+  const u64 emit_cnt   = kernel_param->hcwl_emit_cnt;
+  const u64 comp_bytes = kernel_param->hcwl_comp_bytes;
+
+  u32 off   = fcwl_dir[block].off;
+  u32 cnt   = fcwl_dir[block].cnt;
+  u32 wbase = fcwl_dir[block].len;
+
+  u8 prev[256];
+
+  for (u32 w = 0; w < cnt; w++)
+  {
+    // The .hcwl container is untrusted (the feed validates only the envelope, not the stream body), so
+    // bound the per-word lcp/slen here exactly as the host decoder hcwl_decode_word does: read control
+    // bytes only within the stream, clamp lcp + slen <= 255 (the cur/prev stack buffers), and hold the
+    // suffix read to what remains of the stream.
+
+    if (off >= comp_bytes) break;
+
+    const u32 ctrl = stream[off];
+
+    u32 lcp;
+    u32 slen;
+
+    if (ctrl == 0xFF)
+    {
+      if ((comp_bytes - off) < 3) break;
+
+      lcp  = stream[off + 1];
+      slen = stream[off + 2];
+      off += 3;
+    }
+    else
+    {
+      lcp  = ctrl >> 4;
+      slen = ctrl & 0x0F;
+      off += 1;
+    }
+
+    if (lcp  > 255)                lcp  = 255;
+    if (slen > 255 - lcp)          slen = 255 - lcp;
+    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+
+    u8 cur[256];
+
+    for (u32 i = 0; i < lcp;  i++) cur[i]       = prev[i];
+    for (u32 i = 0; i < slen; i++) cur[lcp + i] = stream[off + i];
+
+    off += slen;
+
+    const u32 pw_len = lcp + slen;
+
+    for (u32 i = 0; i < pw_len; i++) prev[i] = cur[i];
+
+    const u64 staged = (u64) wbase + w;
+
+    if ((staged < emit_lo) || (staged >= (emit_lo + emit_cnt))) continue;
+
+    // The candidate's index within this launch's emitted window, matching where the device decode path
+    // stages its pw_t. It is the position mark_hash records (the host adds the batch's pws_pos for the
+    // global position) and the slot in pws this kernel stages the base word into on a crack.
+
+    const u64 cand = staged - emit_lo;
+
+    pw_t word;
+
+    for (u32 i = 0; i < 64; i++) word.i[i] = 0;
+
+    for (u32 i = 0; i < pw_len; i++) word.i[i / 4] |= ((u32) cur[i]) << ((i & 3) * 8);
+
+    word.pw_len = pw_len;
+
+    for (u32 il_pos = 0; il_pos < IL_CNT; il_pos++)
+    {
+      pw_t tmp = word;
+
+      tmp.pw_len = apply_rules (rules_buf[il_pos].cmds, tmp.i, tmp.pw_len);
+
+      u32 r[16];
+
+      #ifdef RECIPE_OB
+      const bool ob = recipe_ob_eval (ob_salt, tmp.i, 64, tmp.pw_len, salt_len, r);
+
+      if (ob == false) recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+      #else
+      recipe_eval (&st, tmp.i, tmp.i, tmp.pw_len, s, salt_len, r);
+      #endif
+
+      // Manual compare. COMPARE_M_SCALAR cannot be used here: it records get_global_id () as the crack
+      // position, but one thread emits many words and the position is cand. The crack is recorded at
+      // cand; the host rebuilds the plaintext by decoding word cand from the staged container
+      // (gidd_to_pw_t_hcwl in backend.c), so this kernel never writes pws, which is what keeps the fused
+      // path off the pw_t write bottleneck that caps the device decode kernels.
+
+      const u32 digest_fc[4] = { r[DGST_R0], r[DGST_R1], r[DGST_R2], r[DGST_R3] };
+
+      if (check (digest_fc,
+                 bitmaps_buf_s1_a, bitmaps_buf_s1_b, bitmaps_buf_s1_c, bitmaps_buf_s1_d,
+                 bitmaps_buf_s2_a, bitmaps_buf_s2_b, bitmaps_buf_s2_c, bitmaps_buf_s2_d,
+                 BITMAP_MASK))
+      {
+        const u32 digest_pos = find_hash (digest_fc, DIGESTS_CNT, &digests_buf[DIGESTS_OFFSET_HOST]);
+
+        if (digest_pos != (u32) -1)
+        {
+          const u32 final_hash_pos = DIGESTS_OFFSET_HOST + digest_pos;
+
+          if (hc_atomic_inc (&hashes_shown[final_hash_pos]) == 0)
+          {
+            mark_hash (plains_buf, d_return_buf, SALT_POS_HOST, DIGESTS_CNT, digest_pos, final_hash_pos, cand, il_pos, 0, 0);
+          }
+        }
+      }
+    }
+  }
+}
+
+#endif

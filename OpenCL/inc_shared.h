@@ -15,6 +15,16 @@
   CONSTANT_AS const u64      &gid_max,  \
                     uint3     hc_gid [[ thread_position_in_grid ]]
 
+#define KERN_ATTR_GPU_DECOMPRESS_FC     \
+  GLOBAL_AS         pw_idx_t *pws_idx,  \
+  GLOBAL_AS         u32      *pws_comp, \
+  GLOBAL_AS         pw_t     *pws_buf,  \
+  CONSTANT_AS const u64      &gid_max,  \
+  CONSTANT_AS const u64      &emit_lo,  \
+  CONSTANT_AS const u64      &emit_cnt, \
+  CONSTANT_AS const u64      &comp_bytes, \
+                    uint3     hc_gid [[ thread_position_in_grid ]]
+
 #define KERN_ATTR_GPU_MEMSET            \
   GLOBAL_AS         uint4    *buf,      \
   CONSTANT_AS const u32      &value,    \
@@ -43,6 +53,15 @@
   GLOBAL_AS         u32      *pws_comp, \
   GLOBAL_AS         pw_t     *pws_buf,  \
               const u64       gid_max
+
+#define KERN_ATTR_GPU_DECOMPRESS_FC     \
+  GLOBAL_AS         pw_idx_t *pws_idx,  \
+  GLOBAL_AS         u32      *pws_comp, \
+  GLOBAL_AS         pw_t     *pws_buf,  \
+              const u64       gid_max,  \
+              const u64       emit_lo,  \
+              const u64       emit_cnt, \
+              const u64       comp_bytes
 
 #define KERN_ATTR_GPU_MEMSET            \
   GLOBAL_AS         uint4    *buf,      \

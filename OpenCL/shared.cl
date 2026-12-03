@@ -107,6 +107,214 @@ KERNEL_FQ KERNEL_FA void gpu_decompress (KERN_ATTR_GPU_DECOMPRESS)
   pws_buf[gid] = pw;
 }
 
+// hcwl: decode a batch of front-coded wordlist container blocks into pw_t. One thread per staged block.
+// The three pw_idx fields are repurposed: off = this block's byte offset into the staged stream
+// (pws_comp), cnt = words in the block, len = the staged word index of the block's first word (words
+// numbered from the first staged block). gid_max = staged block count.
+//
+// A device is assigned the word window [emit_lo, emit_lo + emit_cnt) within the staged set. Every block
+// is decoded in full to carry the front-coding prefix chain, but a word is written to pws_buf only when
+// it falls inside that window, so an edge block shared with the neighbouring device is re-decoded but
+// never emitted twice. Output pw_t land at pws_buf[staged_index - emit_lo].
+//
+// Packed encoding only (the compiler default): one control byte (lcp<<4)|slen when both < 15, else 0xFF
+// then lcp and slen bytes, then slen suffix bytes. Mirrors include/hcwl_format.h. This is the simple
+// strided decode; a coalesced-write variant is the throughput optimization.
+
+KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
+{
+  const u64 block = get_global_id (0);
+
+  if (block >= gid_max) return;
+
+  GLOBAL_AS const u8 *stream = (GLOBAL_AS const u8 *) pws_comp;
+
+  u32 off   = pws_idx[block].off;
+  u32 cnt   = pws_idx[block].cnt;
+  u32 wbase = pws_idx[block].len;
+
+  u8 prev[256];
+
+  for (u32 w = 0; w < cnt; w++)
+  {
+    // The .hcwl container is untrusted (the feed validates only the envelope, not the stream body), so
+    // bound the per-word lcp/slen here exactly as the host decoder hcwl_decode_word does: read control
+    // bytes only within the stream, clamp lcp + slen <= 255 (the cur/prev stack buffers), and hold the
+    // suffix read to what remains of the stream.
+
+    if (off >= comp_bytes) break;
+
+    const u32 c = stream[off + 0];
+
+    u32 lcp;
+    u32 slen;
+
+    if (c == 0xFF)
+    {
+      if ((comp_bytes - off) < 3) break;
+
+      lcp  = stream[off + 1];
+      slen = stream[off + 2];
+      off += 3;
+    }
+    else
+    {
+      lcp  = c >> 4;
+      slen = c & 0x0F;
+      off += 1;
+    }
+
+    if (lcp  > 255)                lcp  = 255;
+    if (slen > 255 - lcp)          slen = 255 - lcp;
+    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+
+    u8 cur[256];
+
+    for (u32 i = 0; i < lcp;  i++) cur[i]       = prev[i];
+    for (u32 i = 0; i < slen; i++) cur[lcp + i] = stream[off + i];
+
+    off += slen;
+
+    const u32 pw_len = lcp + slen;
+
+    for (u32 i = 0; i < pw_len; i++) prev[i] = cur[i];
+
+    const u64 staged = (u64) wbase + w;
+
+    if ((staged < emit_lo) || (staged >= (emit_lo + emit_cnt))) continue;
+
+    const u64 out = staged - emit_lo;
+
+    pw_t pw;
+
+    for (u32 i = 0; i < 64; i++) pw.i[i] = 0;
+
+    for (u32 i = 0; i < pw_len; i++) pw.i[i / 4] |= ((u32) cur[i]) << ((i & 3) * 8);
+
+    pw.pw_len = pw_len;
+
+    pws_buf[out] = pw;
+  }
+}
+
+// hcwl: coalesced-write front-coded decode (the throughput path). One workgroup is one warp of FCWL_WS
+// lanes handling FCWL_WS blocks of FCWL_K words. Phase 1: each lane decodes its block into shared memory.
+// Phase 2: the lanes cooperatively write each block's pw_t, one lane per u32 slot, so the stores to a pw_t
+// are coalesced across the warp -- the fix for the uncoalesced 256-byte stores that cap the strided kernel.
+// Handles blocks of up to FCWL_K words and words no longer than FCWL_MAXW; the dispatcher routes only
+// block_size <= FCWL_K (and max_word_len <= FCWL_MAXW) here, larger blocks take the strided kernel. Emits
+// only the assigned window, as the strided one does.
+
+KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
+{
+  // FCWL_K is the largest block this kernel accepts. Its staging is s_words[FCWL_WS * FCWL_K * FCWL_MAXW] =
+  // 32 * 32 * 32 = 32 KB, which fits the 48 KB static-shared budget; K=64 would need 64 KB and fails to
+  // build, so the dispatcher gate in src/dispatch.c keeps block_size <= FCWL_K.
+  #define FCWL_K    32
+  #define FCWL_WS   32
+  #define FCWL_MAXW 32
+
+  const u64 lid   = get_local_id (0);
+  const u64 wg    = get_group_id (0);
+  const u64 block = wg * FCWL_WS + lid;
+
+  LOCAL_VK u8 s_words[FCWL_WS * FCWL_K * FCWL_MAXW];
+  LOCAL_VK u8 s_lens [FCWL_WS * FCWL_K];
+
+  for (u32 k = 0; k < FCWL_K; k++) s_lens[lid * FCWL_K + k] = 0;
+
+  if (block < gid_max)
+  {
+    GLOBAL_AS const u8 *stream = (GLOBAL_AS const u8 *) pws_comp;
+
+    u32 off  = pws_idx[block].off;
+    u32 bcnt = pws_idx[block].cnt;
+
+    u8 prev[FCWL_MAXW];
+
+    for (u32 w = 0; w < bcnt; w++)
+    {
+      // The .hcwl container is untrusted. The _co kernel is selected only when the header claims
+      // max_word_len <= 32, but that header is attacker-settable, so clamp lcp + slen to FCWL_MAXW (the
+      // shared-memory slot width) and bound the stream reads to what remains, as hcwl_decode_word does.
+
+      if (off >= comp_bytes) break;
+
+      const u32 c = stream[off++];
+
+      u32 lcp;
+      u32 slen;
+
+      if (c == 0xFF)
+      {
+        if ((comp_bytes - off) < 2) break;
+
+        lcp = stream[off++]; slen = stream[off++];
+      }
+      else { lcp = c >> 4; slen = c & 0x0F; }
+
+      if (lcp  > FCWL_MAXW)          lcp  = FCWL_MAXW;
+      if (slen > FCWL_MAXW - lcp)    slen = FCWL_MAXW - lcp;
+      if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+
+      const u32 sbase = (lid * FCWL_K + w) * FCWL_MAXW;
+
+      for (u32 i = 0; i < lcp;  i++) s_words[sbase + i]       = prev[i];
+      for (u32 i = 0; i < slen; i++) s_words[sbase + lcp + i] = stream[off++];
+
+      const u32 pw_len = lcp + slen;
+
+      s_lens[lid * FCWL_K + w] = (u8) pw_len;
+
+      for (u32 i = 0; i < pw_len; i++) prev[i] = s_words[sbase + i];
+    }
+  }
+
+  SYNC_THREADS ();
+
+  for (u32 blk = 0; blk < FCWL_WS; blk++)
+  {
+    const u64 gblock = wg * FCWL_WS + blk;
+
+    if (gblock >= gid_max) break;
+
+    const u32 wbase = pws_idx[gblock].len;
+    const u32 bcnt  = pws_idx[gblock].cnt;
+
+    for (u32 loc = 0; loc < bcnt; loc++)
+    {
+      const u64 staged = (u64) wbase + loc;
+
+      if ((staged < emit_lo) || (staged >= (emit_lo + emit_cnt))) continue;
+
+      const u64 out = staged - emit_lo;
+
+      const u32 wl    = s_lens[blk * FCWL_K + loc];
+      const u32 sbase = (blk * FCWL_K + loc) * FCWL_MAXW;
+      const u32 bo    = (u32) lid * 4;
+
+      u32 v = 0;
+
+      if (bo < wl)
+      {
+        v = s_words[sbase + bo];
+        if (bo + 1 < wl) v |= ((u32) s_words[sbase + bo + 1]) <<  8;
+        if (bo + 2 < wl) v |= ((u32) s_words[sbase + bo + 2]) << 16;
+        if (bo + 3 < wl) v |= ((u32) s_words[sbase + bo + 3]) << 24;
+      }
+
+      pws_buf[out].i[lid]      = v;
+      pws_buf[out].i[lid + 32] = 0;
+
+      if (lid == 0) pws_buf[out].pw_len = wl;
+    }
+  }
+
+  #undef FCWL_K
+  #undef FCWL_WS
+  #undef FCWL_MAXW
+}
+
 KERNEL_FQ KERNEL_FA void gpu_memset (KERN_ATTR_GPU_MEMSET)
 {
   const u64 gid = get_global_id (0);
