@@ -1,4 +1,119 @@
-* changes v8.1.0 -> v8.1.x
+* changes v8.1.0 -> v8.2.0
+
+##
+## New Hash Modes
+##
+
+- Added mode 40177: Microsoft ConfigMgr (SCCM) Media Variables (AES-128)
+- Added mode 40178: Microsoft ConfigMgr (SCCM) Media Variables (AES-256)
+
+##
+## New Features and Options
+##
+
+- Added "--plugins-dir" to select a custom directory for modules, bridges and feeds for the current
+  run
+
+##
+## Performance
+##
+
+Results depend on the device, runtime and workload.
+
+- Increased the speed of pure kernels for hash-modes that compute a single plain hash of the
+  password, with or without a salt, such as MD5, NTLM, SHA-256 and salted SHA-1. On an RTX 4090 and
+  an RX 7900 XTX, MD5 and NTLM gain 25-41% with masks, 5-29% with the combinator attack, 8-31% with
+  token masks and PRINCE, 3-16% with PCFG and 0-5% with the table attack. The straight attack with
+  rules gains 11-18% on the RX 7900 XTX and loses up to 3% on the RTX 4090
+- Increased the speed of the pure MD4, MD5, SHA-1 and SHA-256 kernels with CUDA on NVIDIA GPUs from
+  Volta onward, and of the table attack and PCFG on all devices. On an RTX 4090, MD5 gains 12-14%
+  with masks, token masks, PRINCE and the combinator attack, while NTLM gains 6-11% with token
+  masks, PRINCE and the combinator attack. On an RTX 4090 and an RX 7900 XTX, the table attack gains
+  6-17% and PCFG gains 4-6% for MD5 and NTLM
+- Increased the speed of hash-modes 30901 through 30906 for Bitcoin raw private keys by deriving the
+  public key using a fixed-base comb method with a table of generator multiples instead of
+  double-and-add. On a Radeon Pro W7800, hash-mode 30901 runs at about 10 times its previous speed
+
+##
+## Improvements
+##
+
+## Plugins and libhashcat
+
+- Raised the plugin interface to 820 and renamed the core library to "libhashcat.so.8.2" on Linux,
+  "libhashcat.8.2.dylib" on macOS and "hashcat-8.2.dll" on Windows. The layouts of user_options_t,
+  folder_config_t and hc_device_param_t changed in this release. Modules, bridges and feeds built
+  for interface 810 are rejected, and programs built against the 8.1 library do not load the new
+  version
+
+##
+## Bug Fixes
+##
+
+## Hash modes and kernels
+
+- Fixed hash-modes 5300 and 5400 accepting nonce pairs or messages that are too long for their
+  optimized kernels. With "-O", they now enforce limits of 55 bytes for the nonce pair in total and
+  503 bytes for the message. Previously, these hashes loaded successfully, but the run exhausted the
+  keyspace without finding the password. Accepted lengths without "-O" remain unchanged
+- Fixed hash-modes 22000 and 22001 rejecting hccapx files containing more than one record or a
+  record with key version 2
+- Fixed hash-modes 2500 and 2501 ignoring the nonce error correction and replay counter flags stored
+  in hccapx records
+- Fixed "--eapol-message-pair" rejecting EAPOL records with flag bits set in hash-modes 2500, 2501,
+  22000 and 22001, and dropping PMKID lines in hash-modes 22000 and 22001
+- Fixed "--eapol-message-pair" being ignored for a hash supplied on the command line in hash-mode
+  22000 or 22001
+- Fixed a crash during hash-mode autodetection for hccapx files with more than 10 records
+- Fixed LM hashes with an empty half being counted as cracked twice when already listed in the
+  potfile, resulting in a skipped attack and a memory leak
+
+## Attack modes and rules
+
+- Fixed a crash after the "Insufficient memory available" error when a buffer could not be expanded
+  while loading rules, tuning files, module options, wordlist or "--outfile-check-dir" directories,
+  or the table, tokenmask, PCFG and wordlist feeds
+
+## Backends and devices
+
+- Fixed crashes during kernel builds on RDNA1 and RDNA2 GPUs when the AMD OpenCL compiler is built
+  against LLVM 21.1.x
+- Fixed scrypt hash-modes rejecting devices with "Not enough allocatable device memory for this
+  hashlist/ruleset" when the ruleset is large. Their scratch buffers were sized to fill device
+  memory without accounting for the rules buffer, which requires 128 bytes per rule
+- Fixed the yescrypt hash-modes being unusable at almost every setting above the default N of 8192,
+  where they could not complete a single launch and, with a large ruleset, lost the device with the
+  error "Not enough allocatable device memory for this hashlist/ruleset". They calculated the launch
+  size before sizing the rules and hashlist buffers and reserved too little memory for the scratch
+  space that the runtime allocates on the first launch
+
+## Paths, startup and interface
+
+- Fixed hashcat refusing to start when the working directory path was 255 bytes or longer
+- Fixed the wordlist feed using a temporary file outside the cache directory to write its seek
+  database when the "--cache-path" value was 964 bytes or longer
+
+## Outfiles and restore files
+
+- Fixed failed writes to the potfile or outfile going unreported. A run on a full disk could finish
+  as cracked with exit code 0 even though the result had not been saved
+- Fixed a memory leak when the potfile contains the same hash more than once
+- Fixed unreadable potfiles being ignored, causing their hashes to be cracked again and appended a
+  second time
+- Fixed "--restore-position" changing the working directory and rewriting the PID file before
+  rejecting a restore file that was too old
+- Fixed "--restore" printing truncated or split arguments from restore files with incomplete or
+  overly long argument lines
+
+## Brain and build
+
+- Fixed "make install" placing modules, bridges and feeds in the shared directory intended for data
+  independent of the architecture. They now install to "PLUGINS_FOLDER", which defaults to
+  "LIBRARY_FOLDER/hashcat"
+- Fixed the Linux SIMD bridges being built with -mavx2 on ARM hosts
+- Fixed "make" failing to rebuild after a compiler or flag change, such as when running "make
+  DEBUG=2"
+
 
 * changes v8.0.0 -> v8.1.0
 
