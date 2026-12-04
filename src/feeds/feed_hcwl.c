@@ -215,6 +215,8 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
     return false;
   }
 
+  u64 max_block_bytes = 0;
+
   for (u64 b = 0; b < num_blocks; b++)
   {
     if (g->dir[b + 1] < g->dir[b] || g->dir[b + 1] > stream_len)
@@ -223,6 +225,10 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
 
       return false;
     }
+
+    const u64 block_bytes = g->dir[b + 1] - g->dir[b];
+
+    if (block_bytes > max_block_bytes) max_block_bytes = block_bytes;
   }
 
   // Word count vs blocks: blocks 0..n-2 hold exactly K words and the last holds 1..K, so
@@ -253,6 +259,7 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
     global_ctx->bulk_num_blocks   = g->h->num_blocks;
     global_ctx->bulk_num_words    = g->h->num_words;
     global_ctx->bulk_max_word_len = g->h->max_word_len;
+    global_ctx->bulk_max_block_bytes = max_block_bytes;
   }
 
   return true;

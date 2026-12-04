@@ -3946,6 +3946,7 @@ typedef struct generic_global_ctx
   u64         bulk_num_blocks;
   u64         bulk_num_words;
   u64         bulk_max_word_len;
+  u64         bulk_max_block_bytes;
 
 } generic_global_ctx_t;
 

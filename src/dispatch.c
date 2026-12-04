@@ -1243,6 +1243,18 @@ static int fill_hcwl (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
   const u64 comp_base  = hf->dir[b_start];
   const u64 comp_bytes = hf->dir[b_end + 1] - comp_base;
 
+  // The covering blocks must fit the pws_comp upload buffer, which backend.c sizes for pw_comp_stride
+  // bytes per word. The bulk gate refuses a container too dense for this, but the directory is untrusted
+  // input, so bound the copy here too: a block stream that overruns the buffer stops the run rather than
+  // smashing the heap.
+
+  if (comp_bytes > device_param->size_pws_comp)
+  {
+    event_log_error (hashcat_ctx, "hcwl: compressed block batch (%" PRIu64 " bytes) exceeds device buffer (%" PRIu64 " bytes)", comp_bytes, device_param->size_pws_comp);
+
+    return -1;
+  }
+
   memcpy (batch->pws_comp, hf->stream + comp_base, comp_bytes);
 
   const u64 last_block_words = hf->num_words - ((hf->num_blocks - 1) * K);
@@ -1920,13 +1932,25 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
         hfs.num_blocks = base_ctx->global_ctx.bulk_num_blocks;
         hfs.num_words  = base_ctx->global_ctx.bulk_num_words;
 
-        hcwl_bulk = true;
+        // A batch stages its covering blocks into pws_comp, which backend.c sizes for pw_comp_stride bytes
+        // per word. A container dense enough that a batch's blocks exceed that buffer cannot use the device
+        // bulk path; it stays on the host feed (fill_generic), which decodes word by word. A batch spans at
+        // most CEILDIV (kernel_power, K) + 1 blocks, each at most bulk_max_block_bytes; the divide keeps the
+        // product from overflowing u64.
 
-        // The coalesced decode kernel stages one block per lane in shared memory, so it accepts blocks of
-        // up to FCWL_K = 32 words (32 KB staging; K=64 would be 64 KB and fails to build) with words within
-        // FCWL_MAXW = 32 (both in OpenCL/shared.cl); any larger container uses the strided kernel.
+        const u64 max_batch_blocks = CEILDIV (device_param->kernel_power, hfs.block_size) + 1;
 
-        device_param->hcwl_coalesced = (base_ctx->global_ctx.bulk_block_size <= 32) && (base_ctx->global_ctx.bulk_max_word_len <= 32);
+        if (base_ctx->global_ctx.bulk_max_block_bytes <= (device_param->size_pws_comp / max_batch_blocks))
+        {
+          hcwl_bulk = true;
+
+          // The coalesced decode kernel stages a warp of blocks in local memory, so it accepts blocks of up
+          // to FCWL_K = 32 words with words within FCWL_MAXW = 30 bytes (both in OpenCL/shared.cl, sized so
+          // its local memory stays under the 32768 B floor hashcat guarantees every device); any larger
+          // container uses the strided kernel.
+
+          device_param->hcwl_coalesced = (base_ctx->global_ctx.bulk_block_size <= 32) && (base_ctx->global_ctx.bulk_max_word_len <= 30);
+        }
       }
 
       pw_pipe_t pipe;

@@ -4896,7 +4896,35 @@ void status_display (hashcat_ctx_t *hashcat_ctx)
 
   if (user_options->slow_candidates == true) device_generator = false;
 
-  if (device_generator == true)
+  // An hcwl container run may decode the compressed blocks on the device -- fused into the hash kernel, or
+  // into a candidate buffer -- or fall back to the host feed. Those are different engines, so name them
+  // rather than reporting every container run as a host generator (the only other hint, Guess.Base reading
+  // "Feed (hcwl)", does not say which path is live). The path is a per-device runtime choice set once the
+  // first batch is staged, so report the device path if any running device took it.
+
+  const backend_ctx_t *hcwl_backend_ctx = hashcat_ctx->backend_ctx;
+
+  bool hcwl_device = false;
+  bool hcwl_fused  = false;
+
+  for (int backend_devices_idx = 0; backend_devices_idx < hcwl_backend_ctx->backend_devices_cnt; backend_devices_idx++)
+  {
+    const hc_device_param_t *device_param = &hcwl_backend_ctx->devices_param[backend_devices_idx];
+
+    if (device_param->skipped == true) continue;
+    if (device_param->skipped_warning == true) continue;
+    if (device_param->hcwl_active == false) continue;
+
+    hcwl_device = true;
+
+    if (device_param->hcwl_fused == true) hcwl_fused = true;
+  }
+
+  if (hcwl_device == true)
+  {
+    event_log_info (hashcat_ctx, "Candidate.Engine.: %s", (hcwl_fused == true) ? "Device Decompress (fused)" : "Device Decompress + PCIe");
+  }
+  else if (device_generator == true)
   {
     event_log_info (hashcat_ctx, "Candidate.Engine.: Device Generator");
   }

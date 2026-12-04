@@ -411,14 +411,16 @@ KERNEL_FQ KERNEL_FA void m04000_fcwl (KERN_ATTR_FCWL ())
   u32 cnt   = fcwl_dir[block].cnt;
   u32 wbase = fcwl_dir[block].len;
 
-  u8 prev[256];
+  u8  prev[256];
+  u32 prevlen = 0;
 
   for (u32 w = 0; w < cnt; w++)
   {
     // The .hcwl container is untrusted (the feed validates only the envelope, not the stream body), so
-    // bound the per-word lcp/slen here exactly as the host decoder hcwl_decode_word does: read control
-    // bytes only within the stream, clamp lcp + slen <= 255 (the cur/prev stack buffers), and hold the
-    // suffix read to what remains of the stream.
+    // decode defensively, exactly as the host decoder hcwl_decode_word does: read control bytes only within
+    // the stream, clamp lcp to the previous word's length so the prefix copy reads only decoded bytes,
+    // advance off by the suffix the stream carries (keeping the cursor aligned for the next word), and clamp
+    // the copy into the fixed cur[]/prev[] buffers separately.
 
     if (off >= comp_bytes) break;
 
@@ -442,20 +444,25 @@ KERNEL_FQ KERNEL_FA void m04000_fcwl (KERN_ATTR_FCWL ())
       off += 1;
     }
 
-    if (lcp  > 255)                lcp  = 255;
-    if (slen > 255 - lcp)          slen = 255 - lcp;
-    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+    if (lcp  > prevlen)            lcp  = prevlen;                  // no stale/uninitialized prev read
+    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off); // stream clamp; off advances by this
+
+    u32 slen_cpy = slen;
+
+    if (slen_cpy > 255 - lcp) slen_cpy = 255 - lcp;                 // cur[]/prev[] buffer clamp (copy only)
 
     u8 cur[256];
 
-    for (u32 i = 0; i < lcp;  i++) cur[i]       = prev[i];
-    for (u32 i = 0; i < slen; i++) cur[lcp + i] = stream[off + i];
+    for (u32 i = 0; i < lcp;      i++) cur[i]       = prev[i];
+    for (u32 i = 0; i < slen_cpy; i++) cur[lcp + i] = stream[off + i];
 
-    off += slen;
+    off += slen;   // advance by the stream suffix, keeping the cursor aligned for the next word
 
-    const u32 pw_len = lcp + slen;
+    const u32 pw_len = lcp + slen_cpy;
 
     for (u32 i = 0; i < pw_len; i++) prev[i] = cur[i];
+
+    prevlen = pw_len;
 
     const u64 staged = (u64) wbase + w;
 

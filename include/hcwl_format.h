@@ -86,14 +86,28 @@ static inline uint64_t hcwl_decode_word (const uint8_t *stream, uint64_t off, co
     slen = stream[off++];
   }
 
-  if (lcp  > HCWL_MAXW)          lcp  = HCWL_MAXW;
-  if (slen > HCWL_MAXW - lcp)    slen = HCWL_MAXW - lcp;
+  // lcp cannot exceed the previous word's length: the prefix is copied from prev[], of which only
+  // *prevlen bytes are initialized (0 at a block start). An untrusted container claiming a larger lcp
+  // would copy stale or uninitialized bytes into the candidate, which gidd_to_pw_t_hcwl () reports as a
+  // crack's plaintext. Clamp to *prevlen, which is written every call and was otherwise never read.
+
+  if (lcp > *prevlen) lcp = *prevlen;
+
+  // slen is the suffix the stream carries. off advances by it below so the cursor stays aligned with the
+  // next word even when the word does not fit cur[]/prev[]; the copy into cur[] is clamped separately.
+
   if (slen > stream_bytes - off) slen = (uint32_t) (stream_bytes - off);
 
-  for (uint32_t i = 0; i < lcp;  i++) cur[i]       = prev[i];
-  for (uint32_t i = 0; i < slen; i++) cur[lcp + i] = stream[off++];
+  uint32_t slen_cpy = slen;
 
-  const uint32_t len = lcp + slen;
+  if (slen_cpy > HCWL_MAXW - lcp) slen_cpy = HCWL_MAXW - lcp;
+
+  for (uint32_t i = 0; i < lcp;      i++) cur[i]       = prev[i];
+  for (uint32_t i = 0; i < slen_cpy; i++) cur[lcp + i] = stream[off + i];
+
+  off += slen;
+
+  const uint32_t len = lcp + slen_cpy;
 
   cur[len] = 0;
 

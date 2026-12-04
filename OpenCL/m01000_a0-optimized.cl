@@ -306,7 +306,8 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
   u32 cnt   = fcwl_dir[block].cnt;
   u32 wbase = fcwl_dir[block].len;
 
-  u8 prev[FCWL_NT_MAXW];
+  u8  prev[FCWL_NT_MAXW];
+  u32 prevlen = 0;
 
   for (u32 wi = 0; wi < cnt; wi++)
   {
@@ -332,9 +333,8 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
       off += 1;
     }
 
-    if (lcp  > 255)                lcp  = 255;
-    if (slen > 255 - lcp)          slen = 255 - lcp;
-    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+    if (lcp  > prevlen)            lcp  = prevlen;                  // only copy bytes prev actually holds
+    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off); // stream clamp; off advances by slen
 
     u8 cur[FCWL_NT_MAXW];
 
@@ -362,6 +362,8 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
     const u32 cp = (pw_len < FCWL_NT_MAXW) ? pw_len : FCWL_NT_MAXW;
 
     for (u32 i = 0; i < cp; i++) prev[i] = cur[i];
+
+    prevlen = cp;
 
     const u64 staged = (u64) wbase + wi;
 

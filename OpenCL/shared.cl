@@ -133,14 +133,16 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
   u32 cnt   = pws_idx[block].cnt;
   u32 wbase = pws_idx[block].len;
 
-  u8 prev[256];
+  u8  prev[256];
+  u32 prevlen = 0;
 
   for (u32 w = 0; w < cnt; w++)
   {
     // The .hcwl container is untrusted (the feed validates only the envelope, not the stream body), so
-    // bound the per-word lcp/slen here exactly as the host decoder hcwl_decode_word does: read control
-    // bytes only within the stream, clamp lcp + slen <= 255 (the cur/prev stack buffers), and hold the
-    // suffix read to what remains of the stream.
+    // decode defensively, exactly as the host decoder hcwl_decode_word does: read control bytes only within
+    // the stream, clamp lcp to the previous word's length so the prefix copy reads only decoded bytes,
+    // advance off by the suffix the stream carries (keeping the cursor aligned for the next word), and clamp
+    // the copy into the fixed cur[]/prev[] buffers separately.
 
     if (off >= comp_bytes) break;
 
@@ -164,20 +166,25 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
       off += 1;
     }
 
-    if (lcp  > 255)                lcp  = 255;
-    if (slen > 255 - lcp)          slen = 255 - lcp;
-    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+    if (lcp  > prevlen)            lcp  = prevlen;                  // no stale/uninitialized prev read
+    if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off); // stream clamp; off advances by this
+
+    u32 slen_cpy = slen;
+
+    if (slen_cpy > 255 - lcp) slen_cpy = 255 - lcp;                 // cur[]/prev[] buffer clamp (copy only)
 
     u8 cur[256];
 
-    for (u32 i = 0; i < lcp;  i++) cur[i]       = prev[i];
-    for (u32 i = 0; i < slen; i++) cur[lcp + i] = stream[off + i];
+    for (u32 i = 0; i < lcp;      i++) cur[i]       = prev[i];
+    for (u32 i = 0; i < slen_cpy; i++) cur[lcp + i] = stream[off + i];
 
-    off += slen;
+    off += slen;   // advance by the stream suffix, keeping the cursor aligned for the next word
 
-    const u32 pw_len = lcp + slen;
+    const u32 pw_len = lcp + slen_cpy;
 
     for (u32 i = 0; i < pw_len; i++) prev[i] = cur[i];
+
+    prevlen = pw_len;
 
     const u64 staged = (u64) wbase + w;
 
@@ -207,12 +214,14 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
 
 KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
 {
-  // FCWL_K is the largest block this kernel accepts. Its staging is s_words[FCWL_WS * FCWL_K * FCWL_MAXW] =
-  // 32 * 32 * 32 = 32 KB, which fits the 48 KB static-shared budget; K=64 would need 64 KB and fails to
-  // build, so the dispatcher gate in src/dispatch.c keeps block_size <= FCWL_K.
+  // Local memory: s_words[FCWL_WS * FCWL_K * FCWL_MAXW] (32 * 32 * 30 = 30720 B) + s_lens[FCWL_WS * FCWL_K]
+  // (1024 B) = 31744 B, under the 32768 B floor hashcat requires of every device (src/backend.c skips a
+  // device below that and clamps Apple-AMD GPUs to exactly it). FCWL_MAXW is 30 rather than 32 so the total
+  // stays under the floor once s_lens is counted; a block larger than FCWL_K or a word longer than FCWL_MAXW
+  // (both gated in src/dispatch.c) takes the strided kernel instead.
   #define FCWL_K    32
   #define FCWL_WS   32
-  #define FCWL_MAXW 32
+  #define FCWL_MAXW 30
 
   const u64 lid   = get_local_id (0);
   const u64 wg    = get_group_id (0);
@@ -230,13 +239,15 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
     u32 off  = pws_idx[block].off;
     u32 bcnt = pws_idx[block].cnt;
 
-    u8 prev[FCWL_MAXW];
+    u8  prev[FCWL_MAXW];
+    u32 prevlen = 0;
 
     for (u32 w = 0; w < bcnt; w++)
     {
       // The .hcwl container is untrusted. The _co kernel is selected only when the header claims
-      // max_word_len <= 32, but that header is attacker-settable, so clamp lcp + slen to FCWL_MAXW (the
-      // shared-memory slot width) and bound the stream reads to what remains, as hcwl_decode_word does.
+      // max_word_len <= 32, but that header is attacker-settable, so decode defensively as hcwl_decode_word
+      // does: clamp lcp to the previous word's length, advance off by the suffix the stream carries (so the
+      // cursor stays aligned even if a word overflows the FCWL_MAXW slot), and clamp the copy to the slot.
 
       if (off >= comp_bytes) break;
 
@@ -253,20 +264,27 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
       }
       else { lcp = c >> 4; slen = c & 0x0F; }
 
-      if (lcp  > FCWL_MAXW)          lcp  = FCWL_MAXW;
-      if (slen > FCWL_MAXW - lcp)    slen = FCWL_MAXW - lcp;
-      if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off);
+      if (lcp  > prevlen)            lcp  = prevlen;                  // no stale/uninitialized prev read
+      if (slen > (comp_bytes - off)) slen = (u32) (comp_bytes - off); // stream clamp; off advances by this
+
+      u32 slen_cpy = slen;
+
+      if (slen_cpy > FCWL_MAXW - lcp) slen_cpy = FCWL_MAXW - lcp;     // s_words slot clamp (copy only)
 
       const u32 sbase = (lid * FCWL_K + w) * FCWL_MAXW;
 
-      for (u32 i = 0; i < lcp;  i++) s_words[sbase + i]       = prev[i];
-      for (u32 i = 0; i < slen; i++) s_words[sbase + lcp + i] = stream[off++];
+      for (u32 i = 0; i < lcp;      i++) s_words[sbase + i]       = prev[i];
+      for (u32 i = 0; i < slen_cpy; i++) s_words[sbase + lcp + i] = stream[off + i];
 
-      const u32 pw_len = lcp + slen;
+      off += slen;   // advance by the stream suffix, keeping the cursor aligned for the next word
+
+      const u32 pw_len = lcp + slen_cpy;
 
       s_lens[lid * FCWL_K + w] = (u8) pw_len;
 
       for (u32 i = 0; i < pw_len; i++) prev[i] = s_words[sbase + i];
+
+      prevlen = pw_len;
     }
   }
 
