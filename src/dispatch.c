@@ -386,8 +386,13 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
   u64 pre_rejects = -1;
 
   // this greatly reduces spam on hashcat console
+  //
+  // The brain refills much further. At a high overlap most of every round is rejected, so stopping
+  // below half sent the device batches only just over half full. A round still fetches no more than the
+  // free slots, so a batch cannot overflow, and the remainder keeps the last rounds from shrinking to a
+  // few words per round trip.
 
-  const u64 pre_rejects_ignore = get_power (backend_ctx, device_param) / 2;
+  const u64 pre_rejects_ignore = (stage == true) ? get_power (backend_ctx, device_param) / 64 : get_power (backend_ctx, device_param) / 2;
 
   // Where the last chunk this batch walked ended. A chunk that goes on from there continues the run
   // the batch is in, and one that does not starts a run of its own.
