@@ -21,6 +21,17 @@ static int sort_by_salt_buf (const void *v1, const void *v2, MAYBE_UNUSED void *
   return sort_by_salt (v1, v2);
 }
 
+// out_info[].file_name points into these strings, so free them only together with out_info
+
+static void outfile_files_free (char **out_files)
+{
+  if (out_files == NULL) return;
+
+  for (u32 i = 0; out_files[i] != NULL; i++) hcfree (out_files[i]);
+
+  hcfree (out_files);
+}
+
 static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
 {
   // some hash-dependent constants
@@ -133,7 +144,7 @@ static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
     {
       event_log_error (hashcat_ctx, "%s: %s", root_directory, strerror (errno));
 
-      hcfree (out_files);
+      outfile_files_free (out_files);
       hcfree (out_info);
 
       return -1;
@@ -147,7 +158,7 @@ static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
       {
         event_log_error (hashcat_ctx, "%s: %s", root_directory, strerror (errno));
 
-        hcfree (out_files);
+        outfile_files_free (out_files);
         hcfree (out_info);
 
         return -1;
@@ -184,7 +195,7 @@ static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
       }
 
       hcfree (out_info);
-      hcfree (out_files);
+      outfile_files_free (out_files);
 
       out_files = out_files_new;
       out_cnt   = out_cnt_new;
@@ -392,7 +403,7 @@ static int outfile_remove (hashcat_ctx_t *hashcat_ctx, const bool once)
 
   hcfree (out_info);
 
-  hcfree (out_files);
+  outfile_files_free (out_files);
 
   return 0;
 }
