@@ -20,6 +20,7 @@
 #include "filehandling.h"
 #include "wordlist.h"
 #include "shared.h"
+#include "hcwl_format.h"
 #include "paw64.h"
 #include "system.h"
 #include "path.h"
@@ -2386,8 +2387,74 @@ int gidd_to_pw_t (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, c
 // up to a whole launch. The host copy is what was uploaded, and build_plain () only reads it where the
 // device did not build the base words itself.
 
+// hcwl: the staged buffers hold the container, not per-word candidates. pws_comp is the compressed
+// front-coded stream and pws_idx is a per-block directory (off: byte offset into the stream, cnt: words
+// in the block, len: the block's first word as a staged index). A cracked candidate names a word by its
+// index within this launch's emitted window, so map that to its staged word, find the block it sits in,
+// and decode forward to it. This is what lets the device decode and fused paths report a plaintext.
+
+static int gidd_to_pw_t_hcwl (const hc_device_param_t *device_param, const u64 gidd, pw_t *pw)
+{
+  const u8       *stream  = (const u8 *) device_param->pws_comp;
+  const pw_idx_t *dir     = device_param->pws_idx;
+  const u64       nblocks = device_param->hcwl_nblocks;
+
+  if (stream == NULL || dir == NULL || nblocks == 0) return -1;
+
+  const u64 staged = device_param->hcwl_emit_lo + gidd;
+
+  // Largest block b with dir[b].len <= staged. Blocks are contiguous and ordered by first staged word.
+
+  u64 lo = 0;
+  u64 hi = nblocks;
+
+  while (lo < hi)
+  {
+    const u64 mid = lo + ((hi - lo) / 2);
+
+    if ((u64) dir[mid].len <= staged) lo = mid + 1;
+    else                              hi = mid;
+  }
+
+  if (lo == 0) return -1;
+
+  const u64 b      = lo - 1;
+  const u64 within = staged - (u64) dir[b].len;
+
+  if (within >= (u64) dir[b].cnt) return -1;
+
+  // Decode forward within + 1 words from the block, carrying the front-coding prefix chain.
+
+  u64 off = dir[b].off;
+
+  u8  prev[HCWL_MAXW + 1];
+  u8  cur[HCWL_MAXW + 1];
+  u32 prevlen = 0;
+  u32 len     = 0;
+
+  for (u64 i = 0; i <= within; i++)
+  {
+    off = hcwl_decode_word (stream, off, device_param->hcwl_comp_bytes, 1, prev, &prevlen, cur, &len);
+  }
+
+  for (int i = 0; i < 64; i++) pw->i[i] = 0;
+
+  u8 *dst = (u8 *) pw->i;
+
+  for (u32 i = 0; i < len; i++) dst[i] = cur[i];
+
+  pw->pw_len = len;
+
+  return 0;
+}
+
 int gidd_to_pw_t_host (const hc_device_param_t *device_param, const u64 gidd, pw_t *pw)
 {
+  if (device_param->hcwl_active == true)
+  {
+    return gidd_to_pw_t_hcwl (device_param, gidd, pw);
+  }
+
   const pw_idx_t *pws_idx  = device_param->pws_idx;
   const u32      *pws_comp = device_param->pws_comp;
 
@@ -2768,7 +2835,17 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
 
     pipe_mark (&timer_fast);
 
-    if (is_opti_kernel_no_pcfg (hashcat_ctx) == true)
+    // hcwl fusion: the batch is an .hcwl container and this device built a fused kernel for this mode
+    // (recipe m04000_fcwl in the pure program, or NTLM m01000_fcwl in the optimized one). Decode and hash
+    // inline instead of hashing a staged pw_t buffer. This supersedes both the optimized and the pure
+    // kernel selection below; the salt loop in run_cracker_loop () has already set this salt's digests in
+    // kernel_param, and run_copy () uploaded the container and skipped the pw_t decode.
+
+    if ((device_param->hcwl_active == true) && (device_param->hcwl_fused == true))
+    {
+      if (run_fcwl_fused (hashcat_ctx, device_param, pws_pos) == -1) return -1;
+    }
+    else if (is_opti_kernel_no_pcfg (hashcat_ctx) == true)
     {
       // this is not perfectly right, only in case algorithm has to add 0x80 (most of the cases for fast optimized kernels)
 
@@ -5679,6 +5756,109 @@ int run_kernel_decompress (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   return 0;
 }
 
+// hcwl: launch the front-coded container decode kernel. num = staged block count (one thread per
+// block). Reuses kernel_params_decompress (same pws_idx / pws_comp / pws_buf as gpu_decompress) and
+// adds two scalars: the device's emit window [emit_lo, emit_lo + emit_cnt) inside the staged blocks.
+
+int run_kernel_decompress_fc (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u64 num)
+{
+  hc_timer_t timer_decompress;
+
+  pipe_mark (&timer_decompress);
+
+  device_param->kernel_params_decompress_buf64[3] = num;                        // gid_max = block count
+  device_param->kernel_params_decompress_buf64[4] = device_param->hcwl_emit_lo;
+  device_param->kernel_params_decompress_buf64[5] = device_param->hcwl_emit_cnt;
+  device_param->kernel_params_decompress_buf64[6] = device_param->hcwl_comp_bytes;
+  device_param->kernel_params_decompress_buf64[7] = hashcat_ctx->hashconfig->pw_max;   // reject over-long words like the host feed
+
+  device_param->kernel_params_decompress[4] = &device_param->kernel_params_decompress_buf64[4];
+  device_param->kernel_params_decompress[5] = &device_param->kernel_params_decompress_buf64[5];
+  device_param->kernel_params_decompress[6] = &device_param->kernel_params_decompress_buf64[6];
+  device_param->kernel_params_decompress[7] = &device_param->kernel_params_decompress_buf64[7];
+
+  // The coalesced kernel runs one warp (32 lanes) per 32 blocks, so its workgroup is fixed at 32; the
+  // strided kernel is one thread per block at the autotuned width.
+
+  const int kern_slot = (device_param->hcwl_coalesced == true) ? HC_DEV_KERN_DECOMPRESS_FC_CO : HC_DEV_KERN_DECOMPRESS_FC;
+
+  u64 num_elements = num;
+
+  u64 kernel_threads = (device_param->hcwl_coalesced == true) ? 32 : device_param->kernel_wgs[HC_DEV_KERN_DECOMPRESS_FC];
+
+  if (kernel_threads == 0) kernel_threads = 32;
+
+  if (device_param->is_cuda == true)
+  {
+    num_elements = CEILDIV (num_elements, kernel_threads);
+
+    CUfunction cuda_function = device_param->cuda_function[kern_slot];
+
+    if (hc_cuLaunchKernel (hashcat_ctx, cuda_function, num_elements, 1, 1, kernel_threads, 1, 1, 0, device_param->cuda_stream, device_param->kernel_params_decompress, NULL) == -1) return -1;
+  }
+
+  if (device_param->is_hip == true)
+  {
+    num_elements = CEILDIV (num_elements, kernel_threads);
+
+    hipFunction_t hip_function = device_param->hip_function[kern_slot];
+
+    if (hc_hipLaunchKernel (hashcat_ctx, hip_function, num_elements, 1, 1, kernel_threads, 1, 1, 0, device_param->hip_stream, device_param->kernel_params_decompress, NULL) == -1) return -1;
+  }
+
+  #if defined (__APPLE__)
+  if (device_param->is_metal == true)
+  {
+    num_elements = round_up_multiple_32 (num_elements, kernel_threads);
+
+    const size_t global_work_size[3] = { num_elements,    1, 1 };
+    const size_t local_work_size[3]  = { kernel_threads,  1, 1 };
+
+    id metal_command_buffer  = NULL;
+    id metal_command_encoder = NULL;
+
+    if (hc_mtlEncodeComputeCommand_pre (hashcat_ctx, device_param, device_param->metal_pipeline[kern_slot], device_param->metal_command_queue, &metal_command_buffer, &metal_command_encoder) == -1) return -1;
+
+    for (int i = 0; i < 3; i++)
+    {
+      if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, i, device_param->kernel_params_decompress[i], NULL, 0) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    }
+
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 3, NULL, device_param->kernel_params_decompress[3], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 4, NULL, device_param->kernel_params_decompress[4], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 5, NULL, device_param->kernel_params_decompress[5], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 6, NULL, device_param->kernel_params_decompress[6], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 7, NULL, device_param->kernel_params_decompress[7], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+
+    double ms = 0;
+
+    if (hc_mtlEncodeComputeCommand (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer, 1, global_work_size, local_work_size, &ms) == -1) return -1;
+  }
+  #endif // __APPLE__
+
+  if (device_param->is_opencl == true)
+  {
+    num_elements = round_up_multiple_64 (num_elements, kernel_threads);
+
+    cl_kernel opencl_kernel = device_param->opencl_kernel[kern_slot];
+
+    const size_t global_work_size[3] = { num_elements,    1, 1 };
+    const size_t local_work_size[3]  = { kernel_threads,  1, 1 };
+
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 3, sizeof (cl_ulong), device_param->kernel_params_decompress[3]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 4, sizeof (cl_ulong), device_param->kernel_params_decompress[4]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 5, sizeof (cl_ulong), device_param->kernel_params_decompress[5]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 6, sizeof (cl_ulong), device_param->kernel_params_decompress[6]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 7, sizeof (cl_ulong), device_param->kernel_params_decompress[7]) == -1) return -1;
+
+    if (hc_clEnqueueNDRangeKernel (hashcat_ctx, device_param->opencl_command_queue, opencl_kernel, 1, NULL, global_work_size, local_work_size, 0, NULL, NULL) == -1) return -1;
+  }
+
+  pipe_acc (device_param, PIPE_DECOMP, &timer_decompress);
+
+  return 0;
+}
+
 // How many work items the launch of a given run of base words asks for. The plan above is a prefix, so
 // this is a subtraction rather than a multiplication, which is the whole difference: the work item
 // count and the base word count are no longer proportional and only one of them means anything to the
@@ -5902,6 +6082,85 @@ static void pcfg_cells_unpin (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
   }
 }
 
+// FCWL fusion: run the fused decode-and-hash recipe kernel for one salt of the current .hcwl batch. The
+// compressed stream and block directory were uploaded to PWS_COMP_BUF / PWS_IDX once by run_copy (); the
+// salt loop in run_cracker_loop () already placed this salt's salt_pos_host, digests_cnt,
+// digests_offset_host and the innerloop's il_cnt into kernel_param, and bitmap_mask was set at session
+// setup. Only the launch's own fields are set here, the two dedicated container arguments are bound, and
+// m04000_fcwl is launched over the staged blocks. check_cracked () runs in the caller, as it does after
+// an ordinary kernel. CUDA and HIP only for now; other backends keep the device decode path.
+int run_fcwl_fused (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u64 pws_pos)
+{
+  device_param->kernel_param.pws_pos         = pws_pos;
+  device_param->kernel_param.gid_max         = device_param->hcwl_nblocks;
+  device_param->kernel_param.hcwl_emit_lo    = device_param->hcwl_emit_lo;
+  device_param->kernel_param.hcwl_emit_cnt   = device_param->hcwl_emit_cnt;
+  device_param->kernel_param.hcwl_comp_bytes = device_param->hcwl_comp_bytes;
+
+  // The fused recipe kernel's two dedicated trailing arguments (KERN_ATTR_FCWL): fcwl_stream (the
+  // compressed byte stream) and fcwl_dir (the pw_idx_t block directory). Every other slot is the
+  // standard argument set bound once at session setup, so only these two are set per launch.
+
+  device_param->kernel_params[25] = hc_dev_kern_arg (device_param, HC_DEV_BUF_PWS_COMP_BUF);
+  device_param->kernel_params[26] = hc_dev_kern_arg (device_param, HC_DEV_BUF_PWS_IDX);
+
+  if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_KERNEL_PARAM], 0, &device_param->kernel_param, device_param->size_kernel_params) == -1) return -1;
+
+  // CUDA and HIP take num_elements as the grid (the block count); OpenCL takes it as the total work-item
+  // count rounded up to the workgroup. The kernel's block >= GID_CNT guard covers the rounded-up tail.
+  // Metal is intentionally absent: the registration gate below excludes it, so it never reaches here --
+  // add a Metal block (mirroring run_kernel ()) alongside the gate when Metal fusion is verified.
+
+  const u64 kernel_threads = 64;
+  const u64 num            = device_param->hcwl_nblocks;
+
+  if (device_param->is_cuda == true)
+  {
+    const u64 num_elements = CEILDIV (num, kernel_threads);
+
+    CUfunction cuda_function = device_param->cuda_function[HC_DEV_KERN_FCWL];
+
+    if (hc_cuLaunchKernel (hashcat_ctx, cuda_function, num_elements, 1, 1, kernel_threads, 1, 1, 0, device_param->cuda_stream, device_param->kernel_params, NULL) == -1) return -1;
+
+    if (hc_cuStreamSynchronize (hashcat_ctx, device_param->cuda_stream) == -1) return -1;
+  }
+
+  if (device_param->is_hip == true)
+  {
+    const u64 num_elements = CEILDIV (num, kernel_threads);
+
+    hipFunction_t hip_function = device_param->hip_function[HC_DEV_KERN_FCWL];
+
+    if (hc_hipLaunchKernel (hashcat_ctx, hip_function, num_elements, 1, 1, kernel_threads, 1, 1, 0, device_param->hip_stream, device_param->kernel_params, NULL) == -1) return -1;
+
+    if (hc_hipStreamSynchronize (hashcat_ctx, device_param->hip_stream) == -1) return -1;
+  }
+
+  if (device_param->is_opencl == true)
+  {
+    const u64 num_elements = round_up_multiple_64 (num, kernel_threads);
+
+    const size_t global_work_size[3] = { num_elements,   1, 1 };
+    const size_t local_work_size[3]  = { kernel_threads, 1, 1 };
+
+    cl_kernel opencl_kernel = device_param->opencl_kernel[HC_DEV_KERN_FCWL];
+
+    // Every argument is a buffer (the scalars travel in the KERNEL_PARAM struct copied up above), so all
+    // 27 slots bind as cl_mem, the same way run_kernel () hands the main kernel's argument list over.
+
+    for (u32 i = 0; i <= 26; i++)
+    {
+      if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, i, sizeof (cl_mem), device_param->kernel_params[i]) == -1) return -1;
+    }
+
+    if (hc_clEnqueueNDRangeKernel (hashcat_ctx, device_param->opencl_command_queue, opencl_kernel, 1, NULL, global_work_size, local_work_size, 0, NULL, NULL) == -1) return -1;
+
+    if (hc_clFinish (hashcat_ctx, device_param->opencl_command_queue) == -1) return -1;
+  }
+
+  return 0;
+}
+
 int run_copy (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u64 pws_cnt)
 {
   combinator_ctx_t     *combinator_ctx      = hashcat_ctx->combinator_ctx;
@@ -5989,20 +6248,46 @@ int run_copy (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const
 
       pipe_mark (&timer_pwsio);
 
-      if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_IDX], 0, device_param->pws_idx, pws_cnt * sizeof (pw_idx_t)) == -1) return -1;
-
-      const pw_idx_t *pw_idx = device_param->pws_idx + pws_cnt;
-
-      const u32 off = pw_idx->off;
-
-      if (off)
+      if (device_param->hcwl_active == true)
       {
-        if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_COMP_BUF], 0, device_param->pws_comp, off * sizeof (u32)) == -1) return -1;
+        // hcwl bulk delivery: pws_idx holds hcwl_nblocks block descriptors and pws_comp holds the
+        // compressed front-coded block stream. gpu_decompress_fc decodes them into pw_t, emitting only
+        // this device's assigned word window, and the normal run_cracker path hashes the result.
+
+        if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_IDX], 0, device_param->pws_idx, device_param->hcwl_nblocks * sizeof (pw_idx_t)) == -1) return -1;
+
+        if (device_param->hcwl_comp_bytes)
+        {
+          if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_COMP_BUF], 0, device_param->pws_comp, device_param->hcwl_comp_bytes) == -1) return -1;
+        }
+
+        pipe_acc (device_param, PIPE_PWSIO, &timer_pwsio);
+
+        // Fusion decodes and hashes in the recipe kernel (choose_kernel -> run_fcwl_fused), so the
+        // decode-to-pw_t kernel is skipped here; only the container upload above is needed.
+
+        if (device_param->hcwl_fused == false)
+        {
+          if (run_kernel_decompress_fc (hashcat_ctx, device_param, device_param->hcwl_nblocks) == -1) return -1;
+        }
       }
+      else
+      {
+        if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_IDX], 0, device_param->pws_idx, pws_cnt * sizeof (pw_idx_t)) == -1) return -1;
 
-      pipe_acc (device_param, PIPE_PWSIO, &timer_pwsio);
+        const pw_idx_t *pw_idx = device_param->pws_idx + pws_cnt;
 
-      if (run_kernel_decompress (hashcat_ctx, device_param, pws_cnt) == -1) return -1;
+        const u32 off = pw_idx->off;
+
+        if (off)
+        {
+          if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_COMP_BUF], 0, device_param->pws_comp, off * sizeof (u32)) == -1) return -1;
+        }
+
+        pipe_acc (device_param, PIPE_PWSIO, &timer_pwsio);
+
+        if (run_kernel_decompress (hashcat_ctx, device_param, pws_cnt) == -1) return -1;
+      }
     }
     else if (user_options_extra->attack_kern == ATTACK_KERN_COMBI)
     {
@@ -14667,6 +14952,8 @@ static int backend_session_setup_kernel_shared (hashcat_ctx_t *hashcat_ctx, hc_d
   SETUP_KERNEL (HC_DEV_KERN_BZERO,         HC_DEV_PROGRAM_SHARED, "gpu_bzero");
   SETUP_KERNEL (HC_DEV_KERN_ATINIT,        HC_DEV_PROGRAM_SHARED, "gpu_atinit");
   SETUP_KERNEL (HC_DEV_KERN_DECOMPRESS,    HC_DEV_PROGRAM_SHARED, "gpu_decompress");
+  SETUP_KERNEL (HC_DEV_KERN_DECOMPRESS_FC, HC_DEV_PROGRAM_SHARED, "gpu_decompress_fc");
+  SETUP_KERNEL (HC_DEV_KERN_DECOMPRESS_FC_CO, HC_DEV_PROGRAM_SHARED, "gpu_decompress_fc_co");
   SETUP_KERNEL (HC_DEV_KERN_UTF8TOUTF16LE, HC_DEV_PROGRAM_SHARED, "gpu_utf8_to_utf16");
 
   return 0;
@@ -14703,6 +14990,17 @@ static int backend_session_setup_kernel_types (hashcat_ctx_t *hashcat_ctx, hc_de
     if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 1, sizeof (cl_mem),   device_param->kernel_params_decompress[1]) == -1) return -1;
     if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 2, sizeof (cl_mem),   device_param->kernel_params_decompress[2]) == -1) return -1;
     if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 3, sizeof (cl_ulong), device_param->kernel_params_decompress[3]) == -1) return -1;
+
+    // GPU decompress (hcwl front-coded container) - shares the same three buffers; the emit-window
+    // scalars (args 3,4,5) are bound per launch in run_kernel_decompress_fc.
+
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 0, sizeof (cl_mem), device_param->kernel_params_decompress[0]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 1, sizeof (cl_mem), device_param->kernel_params_decompress[1]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 2, sizeof (cl_mem), device_param->kernel_params_decompress[2]) == -1) return -1;
+
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 0, sizeof (cl_mem), device_param->kernel_params_decompress[0]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 1, sizeof (cl_mem), device_param->kernel_params_decompress[1]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 2, sizeof (cl_mem), device_param->kernel_params_decompress[2]) == -1) return -1;
   }
 
   char kernel_name[64] = { 0 };
@@ -14741,6 +15039,40 @@ static int backend_session_setup_kernel_types (hashcat_ctx_t *hashcat_ctx, hc_de
       snprintf (kernel_name, sizeof (kernel_name), "m%05u_%cxx", kern_type, sm);
 
       SETUP_KERNEL (HC_DEV_KERN_4, HC_DEV_PROGRAM_MAIN, kernel_name);
+
+      // hcwl fused decode: the recipe engine's multi-hash xx kernel has a fused sibling (m04000_fcwl in
+      // OpenCL/m04000_a0-pure.cl) that decodes an .hcwl container and hashes inline. It is built only for
+      // the multi-hash program (RECIPE_MXX_ONLY, i.e. sm == 'm') of the recipe mode (kern_type 4000), so
+      // register it under the same condition, plus only the -a 0 straight attack (not slow-candidates): the
+      // fused kernel is in the a0 program, so -a 1/3/6/7 compile a1/a3 programs without it and SETUP_KERNEL
+      // would fail and drop the device. CUDA, HIP, and OpenCL; Metal and other attack modes use the decode
+      // path (run_fcwl_fused () has no Metal launch block yet).
+
+      if ((kern_type == 4000) && (sm == 'm') && (user_options->attack_mode == ATTACK_MODE_STRAIGHT) && (user_options->slow_candidates == false) && ((device_param->is_cuda == true) || (device_param->is_hip == true) || (device_param->is_opencl == true)))
+      {
+        SETUP_KERNEL (HC_DEV_KERN_FCWL, HC_DEV_PROGRAM_MAIN, "m04000_fcwl");
+
+        device_param->hcwl_fused = true;
+      }
+    }
+
+    // hcwl fused decode for NTLM (optimized program): m01000_fcwl decodes an .hcwl container and hashes
+    // NTLM inline (OpenCL/m01000_a0-optimized.cl -- NTLM has no pure a0 kernel). It has no rule loop and
+    // relies on the 27-byte NTLM single-block limit, so register it only for an -O straight run with no
+    // rules on CUDA, HIP, and OpenCL (Metal uses the decode path). -r / -g NTLM falls back to the device
+    // decode path, which applies the rules in the normal optimized kernel. This is the per-mode fused
+    // example beside the generic recipe one above.
+
+    if ((kern_type == 1000)
+     && (hashconfig->opti_type & OPTI_TYPE_OPTIMIZED_KERNEL)
+     && (user_options->attack_mode == ATTACK_MODE_STRAIGHT)
+     && (user_options->slow_candidates == false)
+     && (user_options->rp_files_cnt == 0) && (user_options->rp_gen == 0)
+     && ((device_param->is_cuda == true) || (device_param->is_hip == true) || (device_param->is_opencl == true)))
+    {
+      SETUP_KERNEL (HC_DEV_KERN_FCWL, HC_DEV_PROGRAM_MAIN, "m01000_fcwl");
+
+      device_param->hcwl_fused = true;
     }
 
     // the run kernels beside the single-hash ones, which run_kernel_slot () picks per mask
@@ -19138,6 +19470,19 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
       if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 0, sizeof (cl_mem), device_param->kernel_params_decompress[0]) == -1) return -1;
       if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 1, sizeof (cl_mem), device_param->kernel_params_decompress[1]) == -1) return -1;
       if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 2, sizeof (cl_mem), device_param->kernel_params_decompress[2]) == -1) return -1;
+
+      // The two front-coded decode kernels share the same three buffers and must be rebound here too: the
+      // setup-time binding in backend_session_setup_kernel_types () ran while these pointers were still
+      // NULL (the real device buffers are assigned just above). Their scalar args are bound per launch in
+      // run_kernel_decompress_fc ().
+
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 0, sizeof (cl_mem), device_param->kernel_params_decompress[0]) == -1) return -1;
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 1, sizeof (cl_mem), device_param->kernel_params_decompress[1]) == -1) return -1;
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC], 2, sizeof (cl_mem), device_param->kernel_params_decompress[2]) == -1) return -1;
+
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 0, sizeof (cl_mem), device_param->kernel_params_decompress[0]) == -1) return -1;
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 1, sizeof (cl_mem), device_param->kernel_params_decompress[1]) == -1) return -1;
+      if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS_FC_CO], 2, sizeof (cl_mem), device_param->kernel_params_decompress[2]) == -1) return -1;
     }
 
     // context
