@@ -99,6 +99,25 @@ DECLSPEC void memzero_be_S (PRIVATE_AS u32 *block, const u32 start_offset, const
   }
 }
 
+#if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
+
+// The 64 bytes of the S2K message that begin at byte stream_pos of the repeated salt||pw. Its
+// caller needs it once per launch, so it reads the stream out of global memory rather than copying.
+
+DECLSPEC void s2k_window_global (PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, GLOBAL_AS const u32 *stream, const u32 stream_pos)
+{
+  const u32 idx = stream_pos / 4;
+  const int off = stream_pos & 3;
+  const u32 nxt = idx + ((off == 0) ? 0 : 1);
+
+  for (int i = 0; i < 4; i++) w0[i] = hc_bytealign_be_S (stream[idx + i +  0], stream[nxt + i +  0], 4 - off);
+  for (int i = 0; i < 4; i++) w1[i] = hc_bytealign_be_S (stream[idx + i +  4], stream[nxt + i +  4], 4 - off);
+  for (int i = 0; i < 4; i++) w2[i] = hc_bytealign_be_S (stream[idx + i +  8], stream[nxt + i +  8], 4 - off);
+  for (int i = 0; i < 4; i++) w3[i] = hc_bytealign_be_S (stream[idx + i + 12], stream[nxt + i + 12], 4 - off);
+}
+
+#endif
+
 DECLSPEC void aes256_decrypt_cfb (GLOBAL_AS const u32 *encrypted_data, int data_len, PRIVATE_AS const u32 *iv, PRIVATE_AS const u32 *key, PRIVATE_AS u32 *decrypted_data,
                                   SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4)
 {
@@ -261,6 +280,98 @@ KERNEL_FQ KERNEL_FA void m17060_loop (KERN_ATTR_TMPS_ESALT (gpg_tmp_t, gpg_t))
 
   // zero only if salt_len + pw_len exceeds the buffer, which pw_max keeps out of reach
   if (salted_pw_block_len == 0) return;
+
+  // Only for the attacks whose launch holds one password length, which are a mask and a length
+  // sorted straight run. With lengths mixed, a warp runs this body and the one below it, which
+  // measured 27 percent off a combinator run and 30 off a straight one with the sort turned off.
+  // ATTACK_KERN 0 is straight and 3 is brute force. Attack mode 9 is association, which is a
+  // straight kern that length_sort_possible () in src/backend.c refuses to sort, so it is out too.
+
+  #if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
+
+  // When salted_pw_len divides 64, block k of the pass begins at the same stream position for
+  // every k from 1 on, so one block serves the whole pass, and a block that does not change is
+  // what lets the compiler lift the SHA-1 message schedule out of the loop. Block 0 differs only
+  // in the bytes the 0x00 prefix of RFC 4880 3.7.1.3 covers, which fit in its first word.
+
+  const u32 salted_pw_len = salt_bufs[SALT_POS_HOST].salt_len + pws[gid].pw_len;
+
+  if (((64 % salted_pw_len) == 0) && (SALT_REPEAT < 2))
+  {
+    const u32 salt_iter = salt_bufs[SALT_POS_HOST].salt_iter;
+
+    const u32 sha_offset = SALT_REPEAT * 5;
+
+    u32 h[5];
+
+    for (int i = 0; i < 5; i++) h[i] = tmps[gid].h[sha_offset + i];
+
+    const u32 msg_len    = SALT_REPEAT + salt_iter;
+    const u32 msg_blocks = msg_len / 64;
+
+    // a block belongs to the chunk its first byte falls in, so any split of the loop works
+
+    u32 block_pos = (LOOP_POS == 0) ? 0 : (LOOP_POS + SALT_REPEAT + 63) / 64;
+
+    const u32 block_last = (LOOP_POS + LOOP_CNT + SALT_REPEAT + 63) / 64;
+    const u32 block_end  = (block_last < msg_blocks) ? block_last : msg_blocks;
+
+    u32 w0[4];
+    u32 w1[4];
+    u32 w2[4];
+    u32 w3[4];
+
+    s2k_window_global (w0, w1, w2, w3, tmps[gid].salted_pw_block, (salted_pw_len - SALT_REPEAT) % salted_pw_len);
+
+    const u32 head = w0[0];
+    const u32 mask = 0xffffffff >> (SALT_REPEAT * 8);
+
+    if ((block_pos == 0) && (block_end > 0))
+    {
+      w0[0] = head & mask;
+
+      sha1_transform (w0, w1, w2, w3, h);
+
+      w0[0] = head;
+
+      block_pos = 1;
+    }
+
+    for (u32 blk = block_pos; blk < block_end; blk++)
+    {
+      sha1_transform (w0, w1, w2, w3, h);
+    }
+
+    if ((LOOP_POS + LOOP_CNT) == salt_iter)
+    {
+      // what the last whole block left over, then the tail. A count below one block leaves none,
+      // and then this one block is block 0 and carries the prefix.
+
+      if (msg_blocks == 0) w0[0] = head & mask;
+
+      truncate_block_16x4_be_S (w0, w1, w2, w3, msg_len & 63);
+
+      sha1_ctx_t ctx;
+
+      for (int i = 0; i < 5; i++) ctx.h[i]  = h[i];
+      for (int i = 0; i < 4; i++) ctx.w0[i] = w0[i];
+      for (int i = 0; i < 4; i++) ctx.w1[i] = w1[i];
+      for (int i = 0; i < 4; i++) ctx.w2[i] = w2[i];
+      for (int i = 0; i < 4; i++) ctx.w3[i] = w3[i];
+
+      ctx.len = msg_len;
+
+      sha1_final (&ctx);
+
+      for (int i = 0; i < 5; i++) h[i] = ctx.h[i];
+    }
+
+    for (int i = 0; i < 5; i++) tmps[gid].h[sha_offset + i] = h[i];
+
+    return;
+  }
+
+  #endif
 
   u32 salted_pw_block[80];
 

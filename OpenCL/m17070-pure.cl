@@ -261,6 +261,80 @@ KERNEL_FQ KERNEL_FA void m17070_loop (KERN_ATTR_TMPS_ESALT (gpg_tmp_t, gpg_t))
   // zero only if salt_len + pw_len exceeds the buffer, which pw_max keeps out of reach
   if (salted_pw_block_len == 0) return;
 
+  // Only for the attacks whose launch holds one password length, which are a mask and a length
+  // sorted straight run. With lengths mixed, a warp runs this body and the one below it, which
+  // measured 27 percent off a combinator run and 30 off a straight one with the sort turned off.
+  // ATTACK_KERN 0 is straight and 3 is brute force. Attack mode 9 is association, which is a
+  // straight kern that length_sort_possible () in src/backend.c refuses to sort, so it is out too.
+
+  #if ((ATTACK_KERN == 0) || (ATTACK_KERN == 3)) && (ATTACK_MODE != 9)
+
+  // When salted_pw_len divides 64 every 64 byte block of the message is the same bytes, the ones
+  // the stream starts on, and a block that does not change is what lets the compiler lift the
+  // SHA-256 message schedule out of the loop. This mode runs the S2K once, so it has no 0x00
+  // prefix to place. A mode that wanted one would have to take the path below.
+
+  const u32 salted_pw_len = salt_bufs[SALT_POS_HOST].salt_len + pws[gid].pw_len;
+
+  if (((64 % salted_pw_len) == 0) && (SALT_REPEAT == 0))
+  {
+    const u32 salt_iter = salt_bufs[SALT_POS_HOST].salt_iter;
+
+    u32 h[8];
+
+    for (int i = 0; i < 8; i++) h[i] = tmps[gid].h[i];
+
+    const u32 msg_blocks = salt_iter / 64;
+
+    // a block belongs to the chunk its first byte falls in, so any split of the loop works
+
+    const u32 block_pos  = (LOOP_POS + 63) / 64;
+    const u32 block_last = (LOOP_POS + LOOP_CNT + 63) / 64;
+    const u32 block_end  = (block_last < msg_blocks) ? block_last : msg_blocks;
+
+    u32 w0[4];
+    u32 w1[4];
+    u32 w2[4];
+    u32 w3[4];
+
+    for (int i = 0; i < 4; i++) w0[i] = tmps[gid].salted_pw_block[i +  0];
+    for (int i = 0; i < 4; i++) w1[i] = tmps[gid].salted_pw_block[i +  4];
+    for (int i = 0; i < 4; i++) w2[i] = tmps[gid].salted_pw_block[i +  8];
+    for (int i = 0; i < 4; i++) w3[i] = tmps[gid].salted_pw_block[i + 12];
+
+    for (u32 blk = block_pos; blk < block_end; blk++)
+    {
+      sha256_transform (w0, w1, w2, w3, h);
+    }
+
+    if ((LOOP_POS + LOOP_CNT) == salt_iter)
+    {
+      // what the last whole block left over, and then the tail
+
+      truncate_block_16x4_be_S (w0, w1, w2, w3, salt_iter & 63);
+
+      sha256_ctx_t ctx;
+
+      for (int i = 0; i < 8; i++) ctx.h[i]  = h[i];
+      for (int i = 0; i < 4; i++) ctx.w0[i] = w0[i];
+      for (int i = 0; i < 4; i++) ctx.w1[i] = w1[i];
+      for (int i = 0; i < 4; i++) ctx.w2[i] = w2[i];
+      for (int i = 0; i < 4; i++) ctx.w3[i] = w3[i];
+
+      ctx.len = salt_iter;
+
+      sha256_final (&ctx);
+
+      for (int i = 0; i < 8; i++) h[i] = ctx.h[i];
+    }
+
+    for (int i = 0; i < 8; i++) tmps[gid].h[i] = h[i];
+
+    return;
+  }
+
+  #endif
+
   u32 salted_pw_block[80];
 
   for (int i = 0; i < 80; i++) salted_pw_block[i] = tmps[gid].salted_pw_block[i];
