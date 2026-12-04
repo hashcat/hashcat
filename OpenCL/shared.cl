@@ -192,13 +192,22 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
 
     const u64 out = staged - emit_lo;
 
+    // A word longer than the hash mode's pw_max is not a valid candidate; the host feed rejects it, and an
+    // optimized kernel reads pw_len into fixed buffers. The bulk gate keeps honest containers off this path,
+    // so this clamp only guards a header that understated its longest word. The front-coding chain above
+    // kept the full length; only the emitted candidate is capped.
+
+    u32 emit_len = pw_len;
+
+    if (emit_len > pw_max) emit_len = (u32) pw_max;
+
     pw_t pw;
 
     for (u32 i = 0; i < 64; i++) pw.i[i] = 0;
 
-    for (u32 i = 0; i < pw_len; i++) pw.i[i / 4] |= ((u32) cur[i]) << ((i & 3) * 8);
+    for (u32 i = 0; i < emit_len; i++) pw.i[i / 4] |= ((u32) cur[i]) << ((i & 3) * 8);
 
-    pw.pw_len = pw_len;
+    pw.pw_len = emit_len;
 
     pws_buf[out] = pw;
   }
@@ -307,7 +316,10 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
 
       const u64 out = staged - emit_lo;
 
-      const u32 wl    = s_lens[blk * FCWL_K + loc];
+      u32 wl = s_lens[blk * FCWL_K + loc];
+
+      if (wl > pw_max) wl = (u32) pw_max;   // match host pw_max; an optimized kernel reads pw_len into fixed buffers
+
       const u32 sbase = (blk * FCWL_K + loc) * FCWL_MAXW;
       const u32 bo    = (u32) lid * 4;
 

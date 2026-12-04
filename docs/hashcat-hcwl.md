@@ -34,21 +34,28 @@ gcc -O3 -o hcwl tools/hcwl.c
 ```
 
 `build` streams the input in file order and preserves it, which keeps time-to-first-crack priority on a
-popularity-ordered list; front-coding still compresses locally. Sorting the input first (`LC_ALL=C sort`)
-front-codes about 20% smaller if order does not matter.
+popularity-ordered list. Front-coding compresses adjacent similar words, so the input's ordering matters a
+lot: a popularity- or lexicographically-ordered list (most real wordlists, including the HashMob list used
+for the figures here) front-codes well, fully sorting it (`LC_ALL=C sort`) is a little smaller again, and a
+randomly shuffled list barely compresses -- close to the plaintext size, with most of the speedup gone.
+Keep the list in a meaningful order.
 
 The compiler extracts each candidate the way hashcat's wordlist reader does: it strips a trailing CR (so
 Windows CRLF lists produce the same words), strips a leading UTF-8 byte-order mark, decodes `$HEX[...]`, and
 keeps empty lines -- so a container carries the same candidates, in the same positions, as the source list.
 The one deviation is the 255-byte word cap noted below.
 
-`HCWL_K=<n>` (default 32) sets the words per block, which is the unit of GPU parallelism and the
-restore/seek granularity. The default is a balanced size: it is the largest block the coalesced (fast)
-decode kernel accepts, so every non-fused mode gets that decoder rather than the slow strided one, and the
-fused path (see below) still runs at about 80% of its large-block peak. A run cracking only a fused mode
-(NTLM with `-O`, a multi-hash recipe) can rebuild at `HCWL_K=256` for the remaining ~20% -- the fused
-kernels prefer large blocks and are not bound by the decode kernel's 32-word limit. A larger block also
-makes the container file smaller; it does not change device memory, which is staged one batch at a time.
+`HCWL_K=<n>` (default 32) sets the words per block -- the unit of GPU parallelism and the restore/seek
+granularity. 32 is the largest block the coalesced decode kernel accepts; that kernel also requires every
+word to be 30 bytes or shorter, so a container whose longest word exceeds 30 bytes uses the strided decode
+kernel regardless of K. Which decode kernel is faster is hardware-dependent -- coalesced wins on some GPUs,
+strided on others -- so K=32 is chosen for the fused path, not as a decode-kernel preference: it keeps the
+fused kernels (see below) near their peak (about 80-90% on the GPUs measured here) at a block small enough
+to restore and seek finely. A fused-only run (NTLM `-O`, or a multi-hash recipe) can rebuild at `HCWL_K=256`,
+which the fused kernels prefer; the gain is GPU-dependent (roughly 10% on an RTX 4090, little or none on
+others) and it forces every non-fused mode onto the strided kernel, so treat it as a fused-only knob. A
+larger block also shrinks the container file; it does not change device memory, which is staged one batch at
+a time.
 
 Words longer than 255 bytes cannot be stored (the format's per-word suffix length is a single byte) and are
 dropped with a warning at build time -- a container misses the rare over-length line that a plaintext
@@ -61,13 +68,17 @@ speed:
 
 - **Fused** -- the hash kernel decodes the container and hashes each candidate in one launch, with no
   intermediate candidate buffer. The fastest path, on CUDA, HIP, and OpenCL. It applies to the straight
-  attack of the modes that ship a fused kernel: the recipe engine (mode 4000, when the session cracks more
-  than one hash) and NTLM (mode 1000, with `-O`). A run that does not meet those conditions -- another mode,
+  attack of the modes that ship a fused kernel: the recipe engine -- the pure-kernel path for a large share
+  of hash modes (around 333), not just mode 4000 -- when the session cracks more than one hash, and NTLM
+  (mode 1000) with `-O`. A run that does not meet those conditions -- another mode,
   the Metal backend, a single-hash recipe, or NTLM without `-O` -- automatically uses the decode path below,
   which still GPU-decodes the container; it just hashes from a candidate buffer rather than inline. Build
   containers at `HCWL_K=256` for a fused-only workflow (see above) to squeeze out the last of the fused speed.
 - **Coalesced / strided decode** -- a device kernel decodes the container into candidates that the normal
-  hash kernel then consumes. Used for other modes, other backends, or wherever fusion does not apply.
+  hash kernel then consumes. Used for other modes, other backends, or wherever fusion does not apply. A
+  container with blocks of at most K=32 words and words of at most 30 bytes takes the coalesced kernel;
+  anything larger takes the strided kernel. Neither is universally faster (which one wins depends on the
+  GPU), so the routing is by container shape, not a speed preference.
 
 ## Limitations
 

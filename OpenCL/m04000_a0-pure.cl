@@ -362,6 +362,11 @@ KERNEL_FQ KERNEL_FA void m04000_fcwl (KERN_ATTR_FCWL ())
   const u64 lid   = get_local_id (0);
   const u64 block = get_global_id (0);
 
+  // SALT_POS_HOST / DIGESTS_OFFSET_HOST expand to reference gid under ATTACK_MODE 9 (association). This
+  // kernel runs only for -a 0, so that path never executes, but it must still compile when the a0 program
+  // is built for an -a 9 run. Alias gid to the block id so those macros resolve.
+  MAYBE_UNUSED const u64 gid = block;
+
   RECIPE_SHM_DECL
 
   if (block >= GID_CNT) return;

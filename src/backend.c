@@ -5768,10 +5768,12 @@ int run_kernel_decompress_fc (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
   device_param->kernel_params_decompress_buf64[4] = device_param->hcwl_emit_lo;
   device_param->kernel_params_decompress_buf64[5] = device_param->hcwl_emit_cnt;
   device_param->kernel_params_decompress_buf64[6] = device_param->hcwl_comp_bytes;
+  device_param->kernel_params_decompress_buf64[7] = hashcat_ctx->hashconfig->pw_max;   // reject over-long words like the host feed
 
   device_param->kernel_params_decompress[4] = &device_param->kernel_params_decompress_buf64[4];
   device_param->kernel_params_decompress[5] = &device_param->kernel_params_decompress_buf64[5];
   device_param->kernel_params_decompress[6] = &device_param->kernel_params_decompress_buf64[6];
+  device_param->kernel_params_decompress[7] = &device_param->kernel_params_decompress_buf64[7];
 
   // The coalesced kernel runs one warp (32 lanes) per 32 blocks, so its workgroup is fixed at 32; the
   // strided kernel is one thread per block at the autotuned width.
@@ -5824,6 +5826,7 @@ int run_kernel_decompress_fc (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
     if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 4, NULL, device_param->kernel_params_decompress[4], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
     if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 5, NULL, device_param->kernel_params_decompress[5], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
     if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 6, NULL, device_param->kernel_params_decompress[6], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
+    if (hc_mtlSetCommandEncoderArg (hashcat_ctx, device_param, metal_command_encoder, 0, 7, NULL, device_param->kernel_params_decompress[7], sizeof (u64)) == -1) return hc_mtlEncodeComputeCommand_abort (hashcat_ctx, device_param, metal_command_encoder, metal_command_buffer);
 
     double ms = 0;
 
@@ -5844,6 +5847,7 @@ int run_kernel_decompress_fc (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
     if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 4, sizeof (cl_ulong), device_param->kernel_params_decompress[4]) == -1) return -1;
     if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 5, sizeof (cl_ulong), device_param->kernel_params_decompress[5]) == -1) return -1;
     if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 6, sizeof (cl_ulong), device_param->kernel_params_decompress[6]) == -1) return -1;
+    if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, 7, sizeof (cl_ulong), device_param->kernel_params_decompress[7]) == -1) return -1;
 
     if (hc_clEnqueueNDRangeKernel (hashcat_ctx, device_param->opencl_command_queue, opencl_kernel, 1, NULL, global_work_size, local_work_size, 0, NULL, NULL) == -1) return -1;
   }

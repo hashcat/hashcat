@@ -20,7 +20,8 @@
 // and preserving order keeps time-to-first-crack priority.
 //
 // Build:
-//   gcc -O3 -o hcwl tools/hcwl.c
+//   gcc -O3 -o hcwl tools/hcwl.c            # portable (any arch)
+//   gcc -O3 -mavx2 -o hcwl tools/hcwl.c     # x86 fast path (AVX2 scan + masked LCP)
 // Usage:
 //   hcwl build  <wordlist> <out.hcwl> [raw]   # 'raw' => 2-byte encoding (default: packed)
 //   hcwl dump   <out.hcwl> [N]                 # decode + print first N words, self-check count
@@ -62,6 +63,10 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 typedef uint8_t  u8;
 typedef uint32_t u32;
@@ -136,7 +141,8 @@ static const u8 *resolve_word (const u8 *s, const u8 *we, u8 *scratch, size_t *o
 {
   if (we > s && we[-1] == '\r') we--;   // match hashcat: a trailing CR (CRLF line ending) is not word data
   size_t L = (size_t) (we - s);
-  if (is_hexify (s, L))
+  // Gate the $HEX test on the first byte so the common (non-$HEX) word skips the is_hexify() call entirely.
+  if (L >= 6 && s[0] == '$' && is_hexify (s, L))
   {
     // The $HEX[...] body decodes to (L-6)/2 bytes, written straight into the caller's HCWL_MAXW+1 scratch.
     // The caller's length guard runs only after we return, so bound it HERE: a word that would decode past
@@ -151,7 +157,127 @@ static const u8 *resolve_word (const u8 *s, const u8 *we, u8 *scratch, size_t *o
   return s;
 }
 
+// ---- front-coding longest-common-prefix ----
+//
+// SWAR (8 bytes at a time) is the portable default and is overread-safe: it only reads bytes in [0,m),
+// i.e. within each word's own bytes. With -mavx2 a 32-byte masked compare is used when both operands have
+// >=32 readable bytes before the mapping end (the `wide` flag); otherwise it falls back to SWAR. Result is
+// identical to the scalar byte-compare the original used.
+static inline u32 fc_lcp (const u8 *a, const u8 *b, u32 m, int wide)
+{
+#if defined(__AVX2__)
+  if (wide)
+  {
+    u32 i = 0;
+    for (; i + 32 <= m; i += 32)
+    {
+      __m256i va = _mm256_loadu_si256 ((const __m256i *) (a + i));
+      __m256i vb = _mm256_loadu_si256 ((const __m256i *) (b + i));
+      u32 neq = ~(u32) _mm256_movemask_epi8 (_mm256_cmpeq_epi8 (va, vb));
+      if (neq) return i + (u32) __builtin_ctz (neq);
+    }
+    if (i < m)
+    {
+      __m256i va = _mm256_loadu_si256 ((const __m256i *) (a + i));
+      __m256i vb = _mm256_loadu_si256 ((const __m256i *) (b + i));
+      u32 neq = ~(u32) _mm256_movemask_epi8 (_mm256_cmpeq_epi8 (va, vb));
+      u32 rem = m - i;
+      neq &= (rem >= 32) ? 0xFFFFFFFFu : ((1u << rem) - 1);
+      return neq ? i + (u32) __builtin_ctz (neq) : m;
+    }
+    return i;
+  }
+#else
+  (void) wide;
+#endif
+  u32 i = 0;
+  for (; i + 8 <= m; i += 8)
+  {
+    u64 ya, yb;
+    memcpy (&ya, a + i, 8);
+    memcpy (&yb, b + i, 8);
+    u64 x = ya ^ yb;
+    if (x) return i + ((u32) __builtin_ctzll (x) >> 3);
+  }
+  for (; i < m; i++) if (a[i] != b[i]) break;
+  return i;
+}
+
 // ---- build ----
+
+// Per-build state kept in registers across the hot loop (fields the original tracked in locals).
+typedef struct
+{
+  FILE   *f;
+  u8     *obuf;
+  size_t  opos;
+  u64    *dir;
+  u64     bidx;
+  u64     stream_len;
+  u64     widx;
+  u32     incnt;
+  u32     K;
+  u32     maxw;
+  int     packed;
+  const u8 *prev;
+  u32     prevlen;
+  int     prev_is_buf;
+  const u8 *mapend;
+  u8     *scratch;
+  u8      prevbuf[HCWL_MAXW + 1];
+} bstate_t;
+
+#define OBUF_SIZE (1u << 20)
+
+static inline void fc_flush (bstate_t *S)
+{
+  if (S->opos) { fwrite (S->obuf, 1, S->opos, S->f); S->opos = 0; }
+}
+
+// Encode one resolved word (L <= HCWL_MAXW guaranteed by the caller) into the stream.
+static inline void fc_encode (bstate_t *S, const u8 *w, u32 L)
+{
+  u32 lcp;
+  if (S->incnt == 0) { S->dir[S->bidx++] = S->stream_len; lcp = 0; }   // block start: whole word
+  else
+  {
+    u32 m = (L < S->prevlen) ? L : S->prevlen;
+    int wide = 0;
+#if defined(__AVX2__)
+    // The masked compare reads a[i..i+31] in 32-byte steps, so it may touch up to m rounded up to a
+    // multiple of 32 bytes of each operand. Only take the wide path when that many bytes are readable
+    // before the mapping end, else fall back to SWAR. (scratch/prevbuf are HCWL_MAXW+1 = 256 bytes, already
+    // >= the largest rounded m, so they are always safe.)
+    u32 mr = (m + 31u) & ~31u;
+    int w_safe = (w == S->scratch) || (w + mr <= S->mapend);
+    int p_safe = S->prev_is_buf       || (S->prev + mr <= S->mapend);
+    wide = w_safe && p_safe;
+#endif
+    lcp = fc_lcp (S->prev, w, m, wide);
+  }
+  u32 slen = L - lcp;
+
+  if (S->opos + (HCWL_MAXW + 8) > OBUF_SIZE) fc_flush (S);
+  u8 *o = S->obuf + S->opos;
+  if (S->packed)
+  {
+    if (lcp < 15 && slen < 15) { *o++ = (u8) ((lcp << 4) | slen); S->stream_len += 1; }
+    else                       { *o++ = 0xFF; *o++ = (u8) lcp; *o++ = (u8) slen; S->stream_len += 3; }
+  }
+  else { *o++ = (u8) lcp; *o++ = (u8) slen; S->stream_len += 2; }
+  memcpy (o, w + lcp, slen);        // bulk suffix copy (replaces the per-byte PUT macro)
+  S->opos = (size_t) (o - S->obuf) + slen;
+  S->stream_len += slen;
+
+  // prev-as-pointer: point at the word's bytes in the mapping (no per-word copy); only the rare $HEX
+  // word lives in the reused scratch buffer and must be copied so the next word can still read it.
+  if (w == S->scratch) { memcpy (S->prevbuf, w, L); S->prev = S->prevbuf; S->prev_is_buf = 1; }
+  else                 { S->prev = w;               S->prev_is_buf = 0; }
+  S->prevlen = L;
+  if (L > S->maxw) S->maxw = L;
+  S->widx++;
+  if (++S->incnt == S->K) S->incnt = 0;
+}
 
 static int build (const char *in, const char *out, u32 encoding)
 {
@@ -175,13 +301,13 @@ static int build (const char *in, const char *out, u32 encoding)
   // pass 1: count words (len 0..HCWL_MAXW, after CR-strip + $HEX decode). Empty lines are kept, as hashcat
   // feeds them, and keeping them aligns container positions with the plaintext list for --skip/--restore.
   u64 nwords = 0, skipped = 0;
-  u8 scratch[HCWL_MAXW + 1];
+  u8 scratch1[HCWL_MAXW + 1];
   for (const u8 *s = p0; s < end; )
   {
     const u8 *nl = memchr (s, '\n', (size_t) (end - s));
     const u8 *we = nl ? nl : end;
     size_t L;
-    (void) resolve_word (s, we, scratch, &L);
+    (void) resolve_word (s, we, scratch1, &L);
     if (L <= HCWL_MAXW) nwords++;
     else skipped++;
     s = nl ? nl + 1 : end;
@@ -199,80 +325,92 @@ static int build (const char *in, const char *out, u32 encoding)
   u64 *dir = malloc (dir_bytes);
   if (!dir) { fprintf (stderr, "oom dir\n"); return 1; }
 
-  u8 obuf[1 << 20]; size_t opos = 0;
-  #define FLUSH() do { if (opos) { fwrite (obuf, 1, opos, f); opos = 0; } } while (0)
-  #define PUT(b)  do { if (opos == sizeof (obuf)) FLUSH (); obuf[opos++] = (u8) (b); } while (0)
+  u8 *obuf = malloc (OBUF_SIZE);
+  if (!obuf) { fprintf (stderr, "oom obuf\n"); return 1; }
 
-  u64 stream_len = 0, widx = 0, bidx = 0;
-  u32 incnt = 0, maxw_actual = 0;
-  u8 prev[HCWL_MAXW]; u32 prevlen = 0;
+  bstate_t S;
+  memset (&S, 0, sizeof S);
+  S.f = f; S.obuf = obuf; S.dir = dir; S.K = K;
+  S.packed = (encoding == HCWL_ENC_PACKED);
+  S.mapend = end;
+  u8 scratch2[HCWL_MAXW + 1];
+  S.scratch = scratch2;
 
+  // pass 2: encode. The newline scan differs by target (AVX2 window vs memchr); the per-word work is
+  // fc_encode() either way.
+#if defined(__AVX2__)
+  {
+    const __m256i vnl = _mm256_set1_epi8 ('\n');
+    const u8 *ws = p0, *cur = p0;
+    for (; cur + 64 <= end; cur += 64)
+    {
+      u64 m0 = (u32) _mm256_movemask_epi8 (_mm256_cmpeq_epi8 (_mm256_loadu_si256 ((const __m256i *) cur), vnl));
+      u64 m1 = (u32) _mm256_movemask_epi8 (_mm256_cmpeq_epi8 (_mm256_loadu_si256 ((const __m256i *) (cur + 32)), vnl));
+      u64 mask = m0 | (m1 << 32);
+      while (mask)
+      {
+        int j = __builtin_ctzll (mask);
+        size_t L;
+        const u8 *w = resolve_word (ws, cur + j, S.scratch, &L);
+        if (L <= HCWL_MAXW) fc_encode (&S, w, (u32) L);
+        ws = cur + j + 1;
+        mask &= mask - 1;
+      }
+    }
+    for (; cur < end; cur++) if (*cur == '\n')
+    {
+      size_t L;
+      const u8 *w = resolve_word (ws, cur, S.scratch, &L);
+      if (L <= HCWL_MAXW) fc_encode (&S, w, (u32) L);
+      ws = cur + 1;
+    }
+    if (ws < end)
+    {
+      size_t L;
+      const u8 *w = resolve_word (ws, end, S.scratch, &L);
+      if (L <= HCWL_MAXW) fc_encode (&S, w, (u32) L);
+    }
+  }
+#else
   for (const u8 *s = p0; s < end; )
   {
     const u8 *nl = memchr (s, '\n', (size_t) (end - s));
     const u8 *we = nl ? nl : end;
     size_t L;
-    const u8 *w = resolve_word (s, we, scratch, &L);
-
-    if (L <= HCWL_MAXW)
-    {
-      u32 lcp;
-      if (incnt == 0) { dir[bidx++] = stream_len; lcp = 0; }   // block start: whole word
-      else
-      {
-        u32 m = (u32) (L < prevlen ? L : prevlen), i = 0;
-        while (i < m && prev[i] == w[i]) i++;
-        lcp = i;
-      }
-      u32 slen = (u32) L - lcp;
-
-      if (encoding == HCWL_ENC_PACKED)
-      {
-        if (lcp < 15 && slen < 15) { PUT ((lcp << 4) | slen); stream_len += 1; }
-        else { PUT (0xFF); PUT (lcp); PUT (slen); stream_len += 3; }
-      }
-      else
-      {
-        PUT (lcp); PUT (slen); stream_len += 2;
-      }
-      for (u32 i = 0; i < slen; i++) PUT (w[lcp + i]);
-      stream_len += slen;
-
-      memcpy (prev, w, L); prevlen = (u32) L;
-      if ((u32) L > maxw_actual) maxw_actual = (u32) L;
-      widx++; incnt++; if (incnt == K) incnt = 0;
-    }
-
+    const u8 *w = resolve_word (s, we, S.scratch, &L);
+    if (L <= HCWL_MAXW) fc_encode (&S, w, (u32) L);
     s = nl ? nl + 1 : end;
   }
-  FLUSH ();
-  dir[bidx] = stream_len;   // sentinel; bidx must now equal nblocks
+#endif
+  fc_flush (&S);
+  dir[S.bidx] = S.stream_len;   // sentinel; S.bidx must now equal nblocks
 
   hcwl_header_t h;
   memset (&h, 0, sizeof h);
   memcpy (h.magic, HCWL_MAGIC, 4);
   h.version      = HCWL_VERSION;
   h.block_size   = K;
-  h.max_word_len = maxw_actual;
+  h.max_word_len = S.maxw;
   h.encoding     = encoding;
   h.flags        = 0;
   h.num_blocks   = nblocks;
-  h.num_words    = widx;
-  h.stream_bytes = stream_len;
+  h.num_words    = S.widx;
+  h.stream_bytes = S.stream_len;
 
   if (fseeko (f, 0, SEEK_SET) != 0) { perror ("seek"); return 1; }
   fwrite (&h, sizeof h, 1, f);
   fwrite (dir, 1, dir_bytes, f);
   fclose (f);
   free (dir);
+  free (obuf);
   munmap ((void *) p, sz);
 
-  double bpw_stream = (double) stream_len / widx;
-  double bpw_total  = (double) (stream_len + dir_bytes) / widx;
+  double bpw_stream = (double) S.stream_len / S.widx;
+  double bpw_total  = (double) (S.stream_len + dir_bytes) / S.widx;
   printf ("built %s (encoding=%s, K=%u)\n", out, encoding == HCWL_ENC_PACKED ? "packed" : "2-byte", K);
   printf ("  words=%llu  blocks=%llu  skipped(>%u bytes)=%llu\n",
-          (unsigned long long) widx, (unsigned long long) nblocks, HCWL_MAXW, (unsigned long long) skipped);
-  printf ("  stream=%llu B  dir=%llu B\n", (unsigned long long) stream_len, (unsigned long long) dir_bytes);
+          (unsigned long long) S.widx, (unsigned long long) nblocks, HCWL_MAXW, (unsigned long long) skipped);
+  printf ("  stream=%llu B  dir=%llu B\n", (unsigned long long) S.stream_len, (unsigned long long) dir_bytes);
   printf ("  bytes/word: stream=%.3f  stream+dir=%.3f\n", bpw_stream, bpw_total);
 
   // A word longer than HCWL_MAXW cannot be represented (the packed suffix length is one byte), so it is

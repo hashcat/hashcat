@@ -1919,12 +1919,20 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       // --stdout prints candidates instead of hashing and reads them from the host-staged pw_t, which the
       // bulk device decode never fills -- it would print empty buffers. Fall back to the host feed
       // (thread_next decodes each word) so --stdout emits the real words.
+      //
+      // The host feed rejects any word longer than hashconfig->pw_max. The generic decode path has no such
+      // guard -- it would stage an over-long word into pw_t that an optimized hash kernel then reads past
+      // its fixed buffers -- so keep a container whose longest word exceeds pw_max off the decode path and
+      // let the host feed take it and reject per word. The fused kernels skip over-long words themselves, so
+      // a fused run is exempt. The decoders also clamp the emitted length to pw_max, so a header that
+      // understates its longest word still cannot slip one through to an optimized kernel.
 
       if ((attack_kern == ATTACK_KERN_STRAIGHT)
        && (base_ctx->global_ctx.bulk_ready == true)
        && (base_rule_noop == true)
        && (brain_bulk_block == false)
-       && (hashcat_ctx->user_options->stdout_flag == false))
+       && (hashcat_ctx->user_options->stdout_flag == false)
+       && ((device_param->hcwl_fused == true) || (base_ctx->global_ctx.bulk_max_word_len <= hashcat_ctx->hashconfig->pw_max)))
       {
         hfs.stream     = base_ctx->global_ctx.bulk_stream;
         hfs.dir        = base_ctx->global_ctx.bulk_dir;

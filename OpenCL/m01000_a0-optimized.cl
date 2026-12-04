@@ -294,6 +294,11 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
 {
   const u64 block = get_global_id (0);
 
+  // SALT_POS_HOST / DIGESTS_OFFSET_HOST expand to reference gid under ATTACK_MODE 9 (association). This
+  // kernel runs only for -a 0, so that path never executes, but it must still compile when the a0 program
+  // is built for an -a 9 run. Alias gid to the block id so those macros resolve.
+  MAYBE_UNUSED const u64 gid = block;
+
   if (block >= GID_CNT) return;
 
   GLOBAL_AS const u8 *stream = (GLOBAL_AS const u8 *) fcwl_stream;
@@ -401,56 +406,56 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
     u32 c = MD4M_C;
     u32 d = MD4M_D;
 
-    MD4_STEP (MD4_Fo, a, b, c, d, w[ 0], MD4C00, MD4S00);
-    MD4_STEP (MD4_Fo, d, a, b, c, w[ 1], MD4C00, MD4S01);
-    MD4_STEP (MD4_Fo, c, d, a, b, w[ 2], MD4C00, MD4S02);
-    MD4_STEP (MD4_Fo, b, c, d, a, w[ 3], MD4C00, MD4S03);
-    MD4_STEP (MD4_Fo, a, b, c, d, w[ 4], MD4C00, MD4S00);
-    MD4_STEP (MD4_Fo, d, a, b, c, w[ 5], MD4C00, MD4S01);
-    MD4_STEP (MD4_Fo, c, d, a, b, w[ 6], MD4C00, MD4S02);
-    MD4_STEP (MD4_Fo, b, c, d, a, w[ 7], MD4C00, MD4S03);
-    MD4_STEP (MD4_Fo, a, b, c, d, w[ 8], MD4C00, MD4S00);
-    MD4_STEP (MD4_Fo, d, a, b, c, w[ 9], MD4C00, MD4S01);
-    MD4_STEP (MD4_Fo, c, d, a, b, w[10], MD4C00, MD4S02);
-    MD4_STEP (MD4_Fo, b, c, d, a, w[11], MD4C00, MD4S03);
-    MD4_STEP (MD4_Fo, a, b, c, d, w[12], MD4C00, MD4S00);
-    MD4_STEP (MD4_Fo, d, a, b, c, w[13], MD4C00, MD4S01);
-    MD4_STEP (MD4_Fo, c, d, a, b, w[14], MD4C00, MD4S02);
-    MD4_STEP (MD4_Fo, b, c, d, a, w[15], MD4C00, MD4S03);
+    MD4_STEP_S (MD4_Fo, a, b, c, d, w[ 0], MD4C00, MD4S00);
+    MD4_STEP_S (MD4_Fo, d, a, b, c, w[ 1], MD4C00, MD4S01);
+    MD4_STEP_S (MD4_Fo, c, d, a, b, w[ 2], MD4C00, MD4S02);
+    MD4_STEP_S (MD4_Fo, b, c, d, a, w[ 3], MD4C00, MD4S03);
+    MD4_STEP_S (MD4_Fo, a, b, c, d, w[ 4], MD4C00, MD4S00);
+    MD4_STEP_S (MD4_Fo, d, a, b, c, w[ 5], MD4C00, MD4S01);
+    MD4_STEP_S (MD4_Fo, c, d, a, b, w[ 6], MD4C00, MD4S02);
+    MD4_STEP_S (MD4_Fo, b, c, d, a, w[ 7], MD4C00, MD4S03);
+    MD4_STEP_S (MD4_Fo, a, b, c, d, w[ 8], MD4C00, MD4S00);
+    MD4_STEP_S (MD4_Fo, d, a, b, c, w[ 9], MD4C00, MD4S01);
+    MD4_STEP_S (MD4_Fo, c, d, a, b, w[10], MD4C00, MD4S02);
+    MD4_STEP_S (MD4_Fo, b, c, d, a, w[11], MD4C00, MD4S03);
+    MD4_STEP_S (MD4_Fo, a, b, c, d, w[12], MD4C00, MD4S00);
+    MD4_STEP_S (MD4_Fo, d, a, b, c, w[13], MD4C00, MD4S01);
+    MD4_STEP_S (MD4_Fo, c, d, a, b, w[14], MD4C00, MD4S02);
+    MD4_STEP_S (MD4_Fo, b, c, d, a, w[15], MD4C00, MD4S03);
 
-    MD4_STEP (MD4_Go, a, b, c, d, w[ 0], MD4C01, MD4S10);
-    MD4_STEP (MD4_Go, d, a, b, c, w[ 4], MD4C01, MD4S11);
-    MD4_STEP (MD4_Go, c, d, a, b, w[ 8], MD4C01, MD4S12);
-    MD4_STEP (MD4_Go, b, c, d, a, w[12], MD4C01, MD4S13);
-    MD4_STEP (MD4_Go, a, b, c, d, w[ 1], MD4C01, MD4S10);
-    MD4_STEP (MD4_Go, d, a, b, c, w[ 5], MD4C01, MD4S11);
-    MD4_STEP (MD4_Go, c, d, a, b, w[ 9], MD4C01, MD4S12);
-    MD4_STEP (MD4_Go, b, c, d, a, w[13], MD4C01, MD4S13);
-    MD4_STEP (MD4_Go, a, b, c, d, w[ 2], MD4C01, MD4S10);
-    MD4_STEP (MD4_Go, d, a, b, c, w[ 6], MD4C01, MD4S11);
-    MD4_STEP (MD4_Go, c, d, a, b, w[10], MD4C01, MD4S12);
-    MD4_STEP (MD4_Go, b, c, d, a, w[14], MD4C01, MD4S13);
-    MD4_STEP (MD4_Go, a, b, c, d, w[ 3], MD4C01, MD4S10);
-    MD4_STEP (MD4_Go, d, a, b, c, w[ 7], MD4C01, MD4S11);
-    MD4_STEP (MD4_Go, c, d, a, b, w[11], MD4C01, MD4S12);
-    MD4_STEP (MD4_Go, b, c, d, a, w[15], MD4C01, MD4S13);
+    MD4_STEP_S (MD4_Go, a, b, c, d, w[ 0], MD4C01, MD4S10);
+    MD4_STEP_S (MD4_Go, d, a, b, c, w[ 4], MD4C01, MD4S11);
+    MD4_STEP_S (MD4_Go, c, d, a, b, w[ 8], MD4C01, MD4S12);
+    MD4_STEP_S (MD4_Go, b, c, d, a, w[12], MD4C01, MD4S13);
+    MD4_STEP_S (MD4_Go, a, b, c, d, w[ 1], MD4C01, MD4S10);
+    MD4_STEP_S (MD4_Go, d, a, b, c, w[ 5], MD4C01, MD4S11);
+    MD4_STEP_S (MD4_Go, c, d, a, b, w[ 9], MD4C01, MD4S12);
+    MD4_STEP_S (MD4_Go, b, c, d, a, w[13], MD4C01, MD4S13);
+    MD4_STEP_S (MD4_Go, a, b, c, d, w[ 2], MD4C01, MD4S10);
+    MD4_STEP_S (MD4_Go, d, a, b, c, w[ 6], MD4C01, MD4S11);
+    MD4_STEP_S (MD4_Go, c, d, a, b, w[10], MD4C01, MD4S12);
+    MD4_STEP_S (MD4_Go, b, c, d, a, w[14], MD4C01, MD4S13);
+    MD4_STEP_S (MD4_Go, a, b, c, d, w[ 3], MD4C01, MD4S10);
+    MD4_STEP_S (MD4_Go, d, a, b, c, w[ 7], MD4C01, MD4S11);
+    MD4_STEP_S (MD4_Go, c, d, a, b, w[11], MD4C01, MD4S12);
+    MD4_STEP_S (MD4_Go, b, c, d, a, w[15], MD4C01, MD4S13);
 
-    MD4_STEP (MD4_H , a, b, c, d, w[ 0], MD4C02, MD4S20);
-    MD4_STEP (MD4_H , d, a, b, c, w[ 8], MD4C02, MD4S21);
-    MD4_STEP (MD4_H , c, d, a, b, w[ 4], MD4C02, MD4S22);
-    MD4_STEP (MD4_H , b, c, d, a, w[12], MD4C02, MD4S23);
-    MD4_STEP (MD4_H , a, b, c, d, w[ 2], MD4C02, MD4S20);
-    MD4_STEP (MD4_H , d, a, b, c, w[10], MD4C02, MD4S21);
-    MD4_STEP (MD4_H , c, d, a, b, w[ 6], MD4C02, MD4S22);
-    MD4_STEP (MD4_H , b, c, d, a, w[14], MD4C02, MD4S23);
-    MD4_STEP (MD4_H , a, b, c, d, w[ 1], MD4C02, MD4S20);
-    MD4_STEP (MD4_H , d, a, b, c, w[ 9], MD4C02, MD4S21);
-    MD4_STEP (MD4_H , c, d, a, b, w[ 5], MD4C02, MD4S22);
-    MD4_STEP (MD4_H , b, c, d, a, w[13], MD4C02, MD4S23);
-    MD4_STEP (MD4_H , a, b, c, d, w[ 3], MD4C02, MD4S20);
-    MD4_STEP (MD4_H , d, a, b, c, w[11], MD4C02, MD4S21);
-    MD4_STEP (MD4_H , c, d, a, b, w[ 7], MD4C02, MD4S22);
-    MD4_STEP (MD4_H , b, c, d, a, w[15], MD4C02, MD4S23);
+    MD4_STEP_S (MD4_H , a, b, c, d, w[ 0], MD4C02, MD4S20);
+    MD4_STEP_S (MD4_H , d, a, b, c, w[ 8], MD4C02, MD4S21);
+    MD4_STEP_S (MD4_H , c, d, a, b, w[ 4], MD4C02, MD4S22);
+    MD4_STEP_S (MD4_H , b, c, d, a, w[12], MD4C02, MD4S23);
+    MD4_STEP_S (MD4_H , a, b, c, d, w[ 2], MD4C02, MD4S20);
+    MD4_STEP_S (MD4_H , d, a, b, c, w[10], MD4C02, MD4S21);
+    MD4_STEP_S (MD4_H , c, d, a, b, w[ 6], MD4C02, MD4S22);
+    MD4_STEP_S (MD4_H , b, c, d, a, w[14], MD4C02, MD4S23);
+    MD4_STEP_S (MD4_H , a, b, c, d, w[ 1], MD4C02, MD4S20);
+    MD4_STEP_S (MD4_H , d, a, b, c, w[ 9], MD4C02, MD4S21);
+    MD4_STEP_S (MD4_H , c, d, a, b, w[ 5], MD4C02, MD4S22);
+    MD4_STEP_S (MD4_H , b, c, d, a, w[13], MD4C02, MD4S23);
+    MD4_STEP_S (MD4_H , a, b, c, d, w[ 3], MD4C02, MD4S20);
+    MD4_STEP_S (MD4_H , d, a, b, c, w[11], MD4C02, MD4S21);
+    MD4_STEP_S (MD4_H , c, d, a, b, w[ 7], MD4C02, MD4S22);
+    MD4_STEP_S (MD4_H , b, c, d, a, w[15], MD4C02, MD4S23);
 
     const u32 dgst[4] = { a, d, c, b };
 
