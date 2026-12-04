@@ -232,6 +232,18 @@ static int straight_ctx_add_association_rounds (hashcat_ctx_t *hashcat_ctx)
   return 0;
 }
 
+// scan_directory () allocates one string per file plus the array holding them, and straight_ctx_add_wl ()
+// keeps a copy of the name rather than the pointer, so the strings go back here with the array.
+
+static void straight_dictionary_files_free (char **dictionary_files)
+{
+  if (dictionary_files == NULL) return;
+
+  for (int d = 0; dictionary_files[d] != NULL; d++) hcfree (dictionary_files[d]);
+
+  hcfree (dictionary_files);
+}
+
 // Turn a range of the work arguments into the dictionary list. A directory becomes every readable file
 // inside it, sorted by name so the keyspace is the same on every machine, and anything else is added as
 // it stands.
@@ -278,7 +290,7 @@ static int straight_ctx_add_workv (hashcat_ctx_t *hashcat_ctx, const int from, c
         {
           event_log_error (hashcat_ctx, "%s: %s", l1_filename, strerror (errno));
 
-          hcfree (dictionary_files);
+          straight_dictionary_files_free (dictionary_files);
 
           return -1;
         }
@@ -287,7 +299,7 @@ static int straight_ctx_add_workv (hashcat_ctx_t *hashcat_ctx, const int from, c
         {
           if (straight_ctx_add_wl (hashcat_ctx, l1_filename) == -1)
           {
-            hcfree (dictionary_files);
+            straight_dictionary_files_free (dictionary_files);
 
             return -1;
           }
@@ -295,7 +307,7 @@ static int straight_ctx_add_workv (hashcat_ctx_t *hashcat_ctx, const int from, c
       }
     }
 
-    hcfree (dictionary_files);
+    straight_dictionary_files_free (dictionary_files);
   }
 
   if (straight_ctx->dicts_cnt == 0)

@@ -1998,12 +1998,12 @@ static bool write_kernel_binary (hashcat_ctx_t *hashcat_ctx, const char *kernel_
 {
   if (binary_size > 0)
   {
-    // The kernel path is built in 256 bytes of its own, and the suffix adds twenty one on top, so
-    // the room here is the one plus the other. Sized to the same 256 it would truncate a deep
-    // --cache-path, and two kernels cut to the same temporary name is the collision this suffix is
-    // here to avoid.
+    // The kernel path is built in KERNEL_PATH_SZ bytes of its own, and the suffix adds twenty one on
+    // top, so the room here is the one plus the other. Sized to KERNEL_PATH_SZ alone it would truncate
+    // a deep --cache-path, and two kernels cut to the same temporary name is the collision this suffix
+    // is here to avoid.
 
-    char tmp_file[256 + 32];
+    char tmp_file[KERNEL_PATH_SZ + 32];
 
     snprintf (tmp_file, sizeof (tmp_file), "%s.tmp.%016" PRIx64, kernel_file, hc_tmp_tag ());
 
@@ -2017,7 +2017,7 @@ static bool write_kernel_binary (hashcat_ctx_t *hashcat_ctx, const char *kernel_
       // The kernels directory is created at startup without a check, so on a cache path that does
       // not allow it the open fails with "No such file or directory". Name the directory instead.
 
-      char dir[256 + 32];
+      char dir[KERNEL_PATH_SZ + 32];
 
       snprintf (dir, sizeof (dir), "%s", tmp_file);
 
@@ -8361,6 +8361,8 @@ void backend_ctx_destroy (hashcat_ctx_t *hashcat_ctx)
   hc_thread_cond_delete  (backend_ctx->cond_kernel_build);
   hc_thread_mutex_delete (backend_ctx->mux_kernel_build);
 
+  for (int i = 0; i < backend_ctx->kernel_builds_cnt; i++) hcfree (backend_ctx->kernel_builds[i].cached_file);
+
   hcfree (backend_ctx->kernel_builds);
 
   backend_ctx->kernel_builds     = NULL;
@@ -13507,11 +13509,22 @@ static bool kernel_build_claim (hashcat_ctx_t *hashcat_ctx, const char *cached_f
       return true;
     }
 
+    char *cached_file_copy = hcstrdup (cached_file);
+
+    if (cached_file_copy == NULL)
+    {
+      // same as a full table, the build goes ahead without sharing.
+
+      hc_thread_mutex_unlock (backend_ctx->mux_kernel_build);
+
+      return true;
+    }
+
     build = &backend_ctx->kernel_builds[backend_ctx->kernel_builds_cnt];
 
     backend_ctx->kernel_builds_cnt++;
 
-    snprintf (build->cached_file, sizeof (build->cached_file), "%s", cached_file);
+    build->cached_file = cached_file_copy;
 
     build->done   = false;
     build->failed = false;

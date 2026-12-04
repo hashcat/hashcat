@@ -205,7 +205,7 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   const int V = strtol ((const char *) V_pos, NULL, 10);
   const int R = strtol ((const char *) R_pos, NULL, 10);
-  const int P = strtol ((const char *) P_pos, NULL, 10);
+  const int P = (int) strtoll ((const char *) P_pos, NULL, 10);
 
   if (V != 1 && V != 2) return (PARSER_SALT_VALUE);
   if (R != 2) return (PARSER_SALT_VALUE);

@@ -1084,11 +1084,25 @@ static int sp_setup_tbl (hashcat_ctx_t *hashcat_ctx)
    * Load hcstats File
    */
 
-  char hcstat_tmp[256];
+  // A cut path names a file that is not there, and the error then blames the stats file rather than
+  // the install path, so a path that does not fit is refused here.
+
+  char hcstat_tmp[HCBUFSIZ_TINY];
 
   if (hcstat == NULL)
   {
-    snprintf (hcstat_tmp, sizeof (hcstat_tmp), "%s/%s", shared_dir, SP_HCSTAT);
+    const int hcstat_len = snprintf (hcstat_tmp, sizeof (hcstat_tmp), "%s/%s", shared_dir, SP_HCSTAT);
+
+    if ((hcstat_len >= (int) sizeof (hcstat_tmp)) || (hcstat_len < 0))
+    {
+      event_log_error (hashcat_ctx, "%s/%s: Path does not fit in %d bytes.", shared_dir, SP_HCSTAT, HCBUFSIZ_TINY);
+
+      hcfree (root_stats_buf);
+      hcfree (markov_stats_buf);
+      hcfree (markov_stats_buf_by_key);
+
+      return -1;
+    }
 
     hcstat = hcstat_tmp;
   }

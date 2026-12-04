@@ -2488,21 +2488,14 @@ typedef struct pcfg_cell
 
   u32 rect;
 
-  // how many of them one lane takes, which is not simply the rectangle divided by the lanes.
+  // how many of them one lane takes: the rectangle divided by the lanes the cell was given, rounded
+  // up. Lane l takes the candidates from l * blk up to but not including (l + 1) * blk, cut off at
+  // rect, so the lanes tile the rectangle exactly and a lane that starts past its end returns at once.
   //
-  // A step of the odometer rewrites every slot from the leftmost digit it changed onwards, and a warp
-  // runs one instruction at a time, so **one lane carrying costs the whole warp the write**. With
-  // radices around five and thirty two lanes at unrelated places in the rectangle, some lane carries
-  // on nearly every step and the warp writes two or three slots where a lane writes one.
-  //
-  // Rounding a lane's run up to a whole number of turns of the last digit puts every lane in the warp
-  // at the same place in that digit, so they carry together or not at all. It is a rounding rather
-  // than a free choice because the lanes still have to tile the rectangle exactly: the union of the
-  // runs is what the kernel enumerates and the plaintext count is what says it still is.
-  //
-  // The host works it out because it has the radices in hand and the kernel would need two more
-  // global reads before it could know, and those reads would land in front of the bounds check that
-  // makes an idle lane cheap.
+  // The host sets it because the lane count is decided on the host. pcfg_plan_cell () in dispatch.c
+  // gives a cell as many waves as its rectangle needs and the wave map has room for, and nothing else
+  // in the cell records how many that was. A batch laid out without a wave map, and autotune's probe
+  // cell, use PCFG_DEV_LANES lanes a cell instead.
 
   u32 blk;
 
