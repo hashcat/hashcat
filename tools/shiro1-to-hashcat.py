@@ -4,8 +4,11 @@ import re
 import glob
 import argparse
 
+# hash-mode for each digest algorithm of a $shiro1$ line
+SHIRO1_MODES = {'SHA-256': 40179, 'SHA-512': 40035}
+
 def extract_hashes_from_pcl(file_path):
-    shiro_pattern = re.compile(br'\$shiro1\$SHA-512\$(\d+)\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+')
+    shiro_pattern = re.compile(br'\$shiro1\$(SHA-256|SHA-512)\$(\d+)\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+')
 
     try:
         with open(file_path, 'rb') as f:
@@ -49,7 +52,18 @@ def main():
         with open(args.output_file, 'w') as f:
             for hashcat_hash in all_hashes:
                 f.write(f"{hashcat_hash}\n")
-        print(f"Extracted hashes have been saved to {args.output_file}!\nTotal hashes: {len(all_hashes)}\nRun hashcat with mode 40035!")
+        print(f"Extracted hashes have been saved to {args.output_file}!\nTotal hashes: {len(all_hashes)}")
+
+        for algo, mode in SHIRO1_MODES.items():
+            count = sum(1 for h in all_hashes if h.startswith(f'$shiro1${algo}$'))
+
+            if count == 0:
+                continue
+
+            if count == len(all_hashes):
+                print(f"Run hashcat with mode {mode}!")
+            else:
+                print(f"Run hashcat with mode {mode} for the {algo} hashes ({count})!")
     else:
         print("No hashes were extracted.")
 
