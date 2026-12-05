@@ -152,7 +152,11 @@ pw_batch_t *pw_pipe_take (pw_pipe_t *pipe)
     return batch;
   }
 
+  __atomic_store_n (&pipe->waiting, true, __ATOMIC_RELEASE);
+
   hc_thread_sem_wait (pipe->sem_filled);
+
+  __atomic_store_n (&pipe->waiting, false, __ATOMIC_RELEASE);
 
   pw_batch_t *batch = &pipe->device_param->pws_slot[pipe->tail];
 
@@ -202,6 +206,18 @@ void pw_pipe_stop (pw_pipe_t *pipe)
 bool pw_pipe_failed (const pw_pipe_t *pipe)
 {
   const bool result = pipe->failed;
+
+  return result;
+}
+
+// Whether the caller is waiting for the batch being filled. Without a producer thread the fill runs
+// inside pw_pipe_take (), so the caller is always the one waiting.
+
+bool pw_pipe_waiting (const pw_pipe_t *pipe)
+{
+  if (pipe->serial == true) return true;
+
+  const bool result = __atomic_load_n (&pipe->waiting, __ATOMIC_ACQUIRE);
 
   return result;
 }
