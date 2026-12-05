@@ -6,8 +6,9 @@
 #ifndef INC_OPENSSL_ENC_H
 #define INC_OPENSSL_ENC_H
 
-// "openssl enc" with AES-CBC and EVP_BytesToKey, as John the Ripper's openssl2john.py describes a
-// file. The checks are shared by the attack kernels of hash-mode 2300.
+// "openssl enc" with AES-CBC, as John the Ripper's openssl2john.py describes a file. The checks are
+// shared by the attack kernels of hash-mode 2300, which derives the key and IV with EVP_BytesToKey,
+// and the comp kernel of hash-mode 2310, which derives them with PBKDF2.
 
 #define OPENSSL_ENC_CIPHER_AES256 0
 #define OPENSSL_ENC_CIPHER_AES128 1
@@ -41,6 +42,20 @@ typedef struct openssl_enc
 
 } openssl_enc_t;
 
+// hash-mode 2310: the PBKDF2 salt, empty for -nosalt and up to 16 bytes with -saltlen
+
+#define OPENSSL_ENC_PBKDF2_SALT_MAX 16
+
+typedef struct openssl_enc_pbkdf2
+{
+  openssl_enc_t enc;
+
+  u32 salt_len;
+  u32 salt[OPENSSL_ENC_PBKDF2_SALT_MAX / 4];
+
+} openssl_enc_pbkdf2_t;
+
+DECLSPEC bool openssl_enc_check_kd (PRIVATE_AS const u32 *kd, GLOBAL_AS const openssl_enc_t *esalt, SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4, SHM_TYPE u32 *s_td0, SHM_TYPE u32 *s_td1, SHM_TYPE u32 *s_td2, SHM_TYPE u32 *s_td3, SHM_TYPE u32 *s_td4, SHM_TYPE u32 *s_inv0, SHM_TYPE u32 *s_inv1, SHM_TYPE u32 *s_inv2, SHM_TYPE u32 *s_inv3);
 DECLSPEC bool openssl_enc_check (PRIVATE_AS const u32 *w, const u32 pw_len, GLOBAL_AS const openssl_enc_t *esalt, SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4, SHM_TYPE u32 *s_td0, SHM_TYPE u32 *s_td1, SHM_TYPE u32 *s_td2, SHM_TYPE u32 *s_td3, SHM_TYPE u32 *s_td4, SHM_TYPE u32 *s_inv0, SHM_TYPE u32 *s_inv1, SHM_TYPE u32 *s_inv2, SHM_TYPE u32 *s_inv3);
 
 #endif // INC_OPENSSL_ENC_H

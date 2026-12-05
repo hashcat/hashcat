@@ -178,12 +178,11 @@ DECLSPEC bool openssl_enc_is_ascii (PRIVATE_AS const u32 *buf, const int len, co
   return r;
 }
 
-DECLSPEC bool openssl_enc_check (PRIVATE_AS const u32 *w, const u32 pw_len, GLOBAL_AS const openssl_enc_t *esalt, SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4, SHM_TYPE u32 *s_td0, SHM_TYPE u32 *s_td1, SHM_TYPE u32 *s_td2, SHM_TYPE u32 *s_td3, SHM_TYPE u32 *s_td4, SHM_TYPE u32 *s_inv0, SHM_TYPE u32 *s_inv1, SHM_TYPE u32 *s_inv2, SHM_TYPE u32 *s_inv3)
+// The check itself, on the key followed by the IV in big endian words, however they were derived.
+// kd holds 12 words for AES-256 and 8 for AES-128.
+
+DECLSPEC bool openssl_enc_check_kd (PRIVATE_AS const u32 *kd, GLOBAL_AS const openssl_enc_t *esalt, SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4, SHM_TYPE u32 *s_td0, SHM_TYPE u32 *s_td1, SHM_TYPE u32 *s_td2, SHM_TYPE u32 *s_td3, SHM_TYPE u32 *s_td4, SHM_TYPE u32 *s_inv0, SHM_TYPE u32 *s_inv1, SHM_TYPE u32 *s_inv2, SHM_TYPE u32 *s_inv3)
 {
-  u32 kd[16];
-
-  openssl_enc_bytes_to_key (w, pw_len, esalt, kd);
-
   const u32 key_words = (esalt->cipher == OPENSSL_ENC_CIPHER_AES256) ? 8 : 4;
 
   u32 ukey[8];
@@ -345,6 +344,17 @@ DECLSPEC bool openssl_enc_check (PRIVATE_AS const u32 *w, const u32 pw_len, GLOB
   if ((plain_len < 0) && (data_len >= OPENSSL_ENC_DATA_MAX)) plain_len = (int) data_len;
 
   const bool r = openssl_enc_is_ascii (plain, plain_len, esalt->ascii_pct);
+
+  return r;
+}
+
+DECLSPEC bool openssl_enc_check (PRIVATE_AS const u32 *w, const u32 pw_len, GLOBAL_AS const openssl_enc_t *esalt, SHM_TYPE u32 *s_te0, SHM_TYPE u32 *s_te1, SHM_TYPE u32 *s_te2, SHM_TYPE u32 *s_te3, SHM_TYPE u32 *s_te4, SHM_TYPE u32 *s_td0, SHM_TYPE u32 *s_td1, SHM_TYPE u32 *s_td2, SHM_TYPE u32 *s_td3, SHM_TYPE u32 *s_td4, SHM_TYPE u32 *s_inv0, SHM_TYPE u32 *s_inv1, SHM_TYPE u32 *s_inv2, SHM_TYPE u32 *s_inv3)
+{
+  u32 kd[16];
+
+  openssl_enc_bytes_to_key (w, pw_len, esalt, kd);
+
+  const bool r = openssl_enc_check_kd (kd, esalt, s_te0, s_te1, s_te2, s_te3, s_te4, s_td0, s_td1, s_td2, s_td3, s_td4, s_inv0, s_inv1, s_inv2, s_inv3);
 
   return r;
 }
