@@ -674,6 +674,17 @@ void *platform_init (hashcat_ctx_t *hashcat_ctx)
 {
   MAYBE_UNUSED folder_config_t *folder_config = hashcat_ctx->folder_config;
 
+  // An association attack gives every candidate its own salt, but a board holds one salt for a whole
+  // batch. Each candidate would need its own board configuration and its own canary, computed on the
+  // host at full cost.
+
+  if (hashcat_ctx->user_options->attack_mode == ATTACK_MODE_ASSOCIATION)
+  {
+    event_log_error (hashcat_ctx, "FPGA bridge: association attack-mode (-a 9) is not supported.");
+
+    return NULL;
+  }
+
   bridge_fpga_bcrypt_t *ctx = (bridge_fpga_bcrypt_t *) hcmalloc (sizeof (bridge_fpga_bcrypt_t));
 
   if (ctx == NULL) return NULL;

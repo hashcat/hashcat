@@ -744,6 +744,11 @@ NOCHECK_ENCODING = {16800, 16801, 22000}
 
 MASK_ONLY_MODES = {37000}
 
+# The FPGA bcrypt bridge refuses the association attack, because a board holds one salt for a whole
+# batch and -a 9 gives every candidate its own.
+
+NO_ASSOCIATION_MODES = {75000}
+
 # MIFARE Ultralight C 3DES key recovery: the key recovery is not unique, so hashcat may recover a
 # different valid 4 byte segment than the oracle used. Its crack is scored by the hash appearing in
 # the output, whatever segment was printed with it.
@@ -1289,6 +1294,9 @@ def attacks_for(spec, mode):
 
   if mode in MASK_ONLY_MODES:
     return [a for a in wanted if a == 3]
+
+  if mode in NO_ASSOCIATION_MODES:
+    wanted = [a for a in wanted if a != 9]
 
   if is_slow(mode):
     wanted = [a for a in wanted if a in WHOLE_WORD]
@@ -6341,6 +6349,9 @@ def edge_process_mode(args, mode, cfg, tmp):
     # A MASK_ONLY_MODES mode ships an -a 3 kernel only, so every other attack has nothing to run.
 
     if mode in MASK_ONLY_MODES and attack != 3:
+      continue
+
+    if mode in NO_ASSOCIATION_MODES and attack == 9:
       continue
 
     kernel_types = hh["kernel_types"]
