@@ -335,6 +335,8 @@ typedef struct slow_fill_state
 
   const bool *reject;          // NULL when the mode can never refuse a candidate it was asked for
 
+  const pw_pipe_t *pipe;       // the pipe this fills for, to see whether the device is waiting
+
   u128 words_cur;
 
 } slow_fill_state_t;
@@ -353,6 +355,27 @@ static void fill_slow_from (pw_batch_t *batch, pw_runs_t *runs_pre, const bool s
   {
     pw_batch_from (batch, words_off);
   }
+}
+
+// Whether fill_slow () takes another round. A round refetches what the one before rejected, which
+// is no more than the free slots, so a batch cannot overflow.
+//
+// Under the brain a high overlap rejects most of every round, and stopping at half left the batch only
+// just over half full. Past that point a round is one more brain round trip, which costs the device
+// nothing while it is still busy with the batch before. So the batch keeps filling until it is full or
+// the device asks for it. Without a producer thread the device is always the one waiting.
+
+static bool fill_slow_more (const pw_pipe_t *pipe, const bool stage, const u64 pre_rejects, const u64 pre_rejects_ignore)
+{
+  if (pre_rejects > pre_rejects_ignore) return true;
+
+  if (stage == false) return false;
+
+  if (pre_rejects == 0) return false;
+
+  const bool more = (pw_pipe_waiting (pipe) == false);
+
+  return more;
 }
 
 static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pw_batch_t *batch, void *state)
@@ -386,13 +409,8 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
   u64 pre_rejects = -1;
 
   // this greatly reduces spam on hashcat console
-  //
-  // The brain refills much further. At a high overlap most of every round is rejected, so stopping
-  // below half sent the device batches only just over half full. A round still fetches no more than the
-  // free slots, so a batch cannot overflow, and the remainder keeps the last rounds from shrinking to a
-  // few words per round trip.
 
-  const u64 pre_rejects_ignore = (stage == true) ? get_power (backend_ctx, device_param) / 64 : get_power (backend_ctx, device_param) / 2;
+  const u64 pre_rejects_ignore = get_power (backend_ctx, device_param) / 2;
 
   // Where the last chunk this batch walked ended. A chunk that goes on from there continues the run
   // the batch is in, and one that does not starts a run of its own.
@@ -408,7 +426,7 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
   runs_pre.cnt = 0;
   runs_pre.max = 0;
 
-  while (pre_rejects > pre_rejects_ignore)
+  while (fill_slow_more (sc->pipe, stage, pre_rejects, pre_rejects_ignore) == true)
   {
     u64 words_extra_total = 0;
 
@@ -1525,6 +1543,8 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
       pw_pipe_t pipe;
 
+      sc.pipe = &pipe;
+
       pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_slow, &sc);
 
       const int rc_final = pipe_run (hashcat_ctx, device_param, &pipe, true, 0);
@@ -1564,6 +1584,8 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
       pw_pipe_t pipe;
 
+      sc.pipe = &pipe;
+
       pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_slow, &sc);
 
       const int rc_final = pipe_run (hashcat_ctx, device_param, &pipe, true, 0);
@@ -1596,6 +1618,8 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       sc.words_cur  = 0;
 
       pw_pipe_t pipe;
+
+      sc.pipe = &pipe;
 
       pw_pipe_start (&pipe, hashcat_ctx, device_param, fill_slow, &sc);
 
