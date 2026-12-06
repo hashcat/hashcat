@@ -59,6 +59,7 @@ OPTION (OPT_DYNAMIC_X,                 "dynamic-x",                 0,   IDX_DYN
 OPTION (OPT_ENCODING_FROM,             "encoding-from",             0,   IDX_ENCODING_FROM,             required_argument)
 OPTION (OPT_ENCODING_TO,               "encoding-to",               0,   IDX_ENCODING_TO,               required_argument)
 OPTION (OPT_EXAMPLE_HASHES,            "example-hashes",            0,   IDX_HASH_INFO,                 no_argument)
+OPTION (OPT_EXCLUDE_MASKS,             "exclude-masks",             0,   IDX_EXCLUDE_MASKS,             required_argument)
 OPTION (OPT_FORCE,                     "force",                     0,   IDX_FORCE,                     no_argument)
 OPTION (OPT_RP_GEN_FUNC_MAX,           "generate-rules-func-max",   0,   IDX_RP_GEN_FUNC_MAX,           required_argument)
 OPTION (OPT_RP_GEN_FUNC_MIN,           "generate-rules-func-min",   0,   IDX_RP_GEN_FUNC_MIN,           required_argument)

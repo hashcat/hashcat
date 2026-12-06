@@ -541,7 +541,7 @@ bool mask_ends_with_marker (const char *mask, const char marker)
   return ends;
 }
 
-static int mp_gen_css (hashcat_ctx_t *hashcat_ctx, char *mask_buf, size_t mask_len, cs_t *mp_sys, cs_t *mp_usr, cs_t *css_buf, u32 *css_cnt)
+static int mp_gen_css_marked (hashcat_ctx_t *hashcat_ctx, char *mask_buf, size_t mask_len, cs_t *mp_sys, cs_t *mp_usr, cs_t *css_buf, u32 *css_cnt, const bool places_word)
 {
   const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
 
@@ -685,9 +685,10 @@ static int mp_gen_css (hashcat_ctx_t *hashcat_ctx, char *mask_buf, size_t mask_l
 
   // -a 12 is defined by where the word sits, so a mask that does not say where that is has no meaning
   // in this mode. Checked here rather than at option parsing time because a mask file supplies masks
-  // one at a time and every one of them has to carry the marker.
+  // one at a time and every one of them has to carry the marker. A mask that only selects candidates
+  // places no word, so it is not asked for one.
 
-  const bool wants_w = (hashcat_ctx->user_options->attack_mode == ATTACK_MODE_HYBRID) || (mask_feed_kind (hashcat_ctx->user_options) == MASK_FEED_HYBRID);
+  const bool wants_w = (places_word == true) && ((hashcat_ctx->user_options->attack_mode == ATTACK_MODE_HYBRID) || (mask_feed_kind (hashcat_ctx->user_options) == MASK_FEED_HYBRID));
 
   if ((wants_w == true) && (mask_ctx->has_w == false))
   {
@@ -709,6 +710,13 @@ static int mp_gen_css (hashcat_ctx_t *hashcat_ctx, char *mask_buf, size_t mask_l
   *css_cnt = css_pos;
 
   return 0;
+}
+
+static int mp_gen_css (hashcat_ctx_t *hashcat_ctx, char *mask_buf, size_t mask_len, cs_t *mp_sys, cs_t *mp_usr, cs_t *css_buf, u32 *css_cnt)
+{
+  const int rc = mp_gen_css_marked (hashcat_ctx, mask_buf, mask_len, mp_sys, mp_usr, css_buf, css_cnt, true);
+
+  return rc;
 }
 
 static int mp_get_truncated_mask (hashcat_ctx_t *hashcat_ctx, const char *mask_buf, const size_t mask_len, const u32 len, char *new_mask_buf, const size_t new_mask_sz)
@@ -914,13 +922,11 @@ static void mp_reset_usr (cs_t *mp_usr, const u32 userindex)
 }
 
 // One mask through the parser a round of the attack uses, on charsets of its own, leaving the mask
-// context as it found it. mask_css_parse () below is one caller and mask_ctx_check_arg () the other.
+// context as it found it. charsets holds the eight custom charsets, NULL where one is not defined.
 
-static int mp_css_parse_detached (hashcat_ctx_t *hashcat_ctx, const char *mask, cs_t *css_buf, u32 *css_cnt, const bool markers_allowed)
+static int mp_css_parse_charsets (hashcat_ctx_t *hashcat_ctx, const char *const *charsets, const char *mask, cs_t *css_buf, u32 *css_cnt, const bool markers_allowed)
 {
   mask_ctx_t *mask_ctx = hashcat_ctx->mask_ctx;
-
-  const user_options_t *user_options = hashcat_ctx->user_options;
 
   // Charsets of this call's own, not the mask context's. An attack mode that walks no mask never
   // allocates those, and one that does owns them for its own rounds.
@@ -949,23 +955,21 @@ static int mp_css_parse_detached (hashcat_ctx_t *hashcat_ctx, const char *mask, 
 
   mp_setup_sys (mp_sys);
 
-  if (user_options->custom_charset_1) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_1, 0, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_2) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_2, 1, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_3) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_3, 2, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_4) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_4, 3, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_5) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_5, 4, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_6) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_6, 5, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_7) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_7, 6, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
-  if (user_options->custom_charset_8) { if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, user_options->custom_charset_8, 7, RC_FINAL_ERROR_COMMAND) == -1) rc = -1; }
+  for (u32 userindex = 0; userindex < 8; userindex++)
+  {
+    if (charsets[userindex] == NULL) continue;
 
-  // A copy because mp_gen_css () takes it non const, which it does for its callers rather than because it
+    if (mp_setup_usr (hashcat_ctx, mp_sys, mp_usr, charsets[userindex], userindex, RC_FINAL_ERROR_COMMAND) == -1) rc = -1;
+  }
+
+  // A copy because mp_gen_css_marked () takes it non const, which it does for its callers rather than because it
   // writes to it.
 
   char *tmp = (rc == 0) ? hcstrdup (mask) : NULL;
 
   if (tmp != NULL)
   {
-    rc = mp_gen_css (hashcat_ctx, tmp, strlen (tmp), mp_sys, mp_usr, css_buf, css_cnt);
+    rc = mp_gen_css_marked (hashcat_ctx, tmp, strlen (tmp), mp_sys, mp_usr, css_buf, css_cnt, markers_allowed);
 
     hcfree (tmp);
   }
@@ -991,6 +995,30 @@ static int mp_css_parse_detached (hashcat_ctx_t *hashcat_ctx, const char *mask, 
 
   hcfree (mp_sys);
   hcfree (mp_usr);
+
+  return rc;
+}
+
+// The same on the custom charsets of the command line. mask_css_parse () below is one caller and
+// mask_ctx_check_arg () the other.
+
+static int mp_css_parse_detached (hashcat_ctx_t *hashcat_ctx, const char *mask, cs_t *css_buf, u32 *css_cnt, const bool markers_allowed)
+{
+  const user_options_t *user_options = hashcat_ctx->user_options;
+
+  const char *const charsets[8] =
+  {
+    user_options->custom_charset_1,
+    user_options->custom_charset_2,
+    user_options->custom_charset_3,
+    user_options->custom_charset_4,
+    user_options->custom_charset_5,
+    user_options->custom_charset_6,
+    user_options->custom_charset_7,
+    user_options->custom_charset_8,
+  };
+
+  const int rc = mp_css_parse_charsets (hashcat_ctx, charsets, mask, css_buf, css_cnt, markers_allowed);
 
   return rc;
 }
@@ -4486,4 +4514,263 @@ int mask_ctx_parse_maskfile (hashcat_ctx_t *hashcat_ctx)
   mask_ctx->mask = mfs_buf[mfs_cnt].mf_buf;
 
   return 0;
+}
+
+// A node with no edges yet. The tree grows by doubling, because a mask file adds one mask at a time.
+
+static u32 mask_exclude_node_new (mask_exclude_tree_t *tree)
+{
+  if (tree->nodes_cnt == tree->nodes_max)
+  {
+    const u32 grow = (tree->nodes_max == 0) ? 64 : tree->nodes_max;
+
+    tree->nodes_buf = (u32 *) hcrealloc (tree->nodes_buf, tree->nodes_max * sizeof (u32), grow * sizeof (u32));
+
+    tree->nodes_max += grow;
+  }
+
+  const u32 node = tree->nodes_cnt;
+
+  tree->nodes_buf[node] = MASK_EXCLUDE_NONE;
+
+  tree->nodes_cnt++;
+
+  return node;
+}
+
+// The node a position's charset leads to from this one. Masks with the same charset at the same place
+// after the same prefix share it, so a mask file that lists one mask twice adds nothing the second time.
+
+static u32 mask_exclude_edge_follow (mask_exclude_tree_t *tree, const u32 node, const u32 *bits)
+{
+  for (u32 edge_idx = tree->nodes_buf[node]; edge_idx != MASK_EXCLUDE_NONE; edge_idx = tree->edges_buf[edge_idx].next)
+  {
+    const mask_exclude_edge_t *edge = &tree->edges_buf[edge_idx];
+
+    if (memcmp (edge->bits, bits, sizeof (edge->bits)) == 0) return edge->node;
+  }
+
+  if (tree->edges_cnt == tree->edges_max)
+  {
+    const u32 grow = (tree->edges_max == 0) ? 64 : tree->edges_max;
+
+    tree->edges_buf = (mask_exclude_edge_t *) hcrealloc (tree->edges_buf, tree->edges_max * sizeof (mask_exclude_edge_t), grow * sizeof (mask_exclude_edge_t));
+
+    tree->edges_max += grow;
+  }
+
+  const u32 child = mask_exclude_node_new (tree);
+
+  const u32 edge_idx = tree->edges_cnt;
+
+  mask_exclude_edge_t *edge = &tree->edges_buf[edge_idx];
+
+  memcpy (edge->bits, bits, sizeof (edge->bits));
+
+  edge->node = child;
+  edge->next = tree->nodes_buf[node];
+
+  tree->nodes_buf[node] = edge_idx;
+
+  tree->edges_cnt++;
+
+  return child;
+}
+
+// File one parsed mask in the tree of its length.
+
+static int mask_exclude_add (hashcat_ctx_t *hashcat_ctx, const char *const *charsets, const char *mask, cs_t *css_buf)
+{
+  mask_exclude_t *mask_exclude = hashcat_ctx->mask_exclude;
+
+  u32 css_cnt = 0;
+
+  if (mp_css_parse_charsets (hashcat_ctx, charsets, mask, css_buf, &css_cnt, false) == -1) return -1;
+
+  if (css_cnt == 0) return 0;
+
+  if (css_cnt > PW_MAX) return 0;
+
+  mask_exclude_tree_t *tree = &mask_exclude->trees[css_cnt];
+
+  if (tree->nodes_cnt == 0) mask_exclude_node_new (tree);
+
+  u32 node = 0;
+
+  for (u32 css_pos = 0; css_pos < css_cnt; css_pos++)
+  {
+    const cs_t *cs = &css_buf[css_pos];
+
+    u32 bits[8] = { 0 };
+
+    for (u32 i = 0; i < cs->cs_len; i++)
+    {
+      const u32 chr = cs->cs_buf[i] & 0xff;
+
+      bits[chr >> 5] |= 1u << (chr & 31);
+    }
+
+    node = mask_exclude_edge_follow (tree, node, bits);
+  }
+
+  return 0;
+}
+
+// --exclude-masks takes what -a 3 takes: one mask on the custom charsets of the command line, or a
+// mask file whose lines define their own, exactly as a line of a mask attack does.
+
+int mask_exclude_init (hashcat_ctx_t *hashcat_ctx)
+{
+  mask_exclude_t       *mask_exclude = hashcat_ctx->mask_exclude;
+  const user_options_t *user_options = hashcat_ctx->user_options;
+
+  memset (mask_exclude, 0, sizeof (mask_exclude_t));
+
+  if (user_options->exclude_masks == NULL) return 0;
+
+  if (user_options->slow_candidates == false) return 0;
+
+  mask_exclude->enabled = true;
+
+  const char *arg = user_options->exclude_masks;
+
+  cs_t *css_buf = (cs_t *) hccalloc (256, sizeof (cs_t));
+
+  if (hc_path_exist (arg) == false)
+  {
+    const char *const charsets[8] =
+    {
+      user_options->custom_charset_1,
+      user_options->custom_charset_2,
+      user_options->custom_charset_3,
+      user_options->custom_charset_4,
+      user_options->custom_charset_5,
+      user_options->custom_charset_6,
+      user_options->custom_charset_7,
+      user_options->custom_charset_8,
+    };
+
+    const int rc = mask_exclude_add (hashcat_ctx, charsets, arg, css_buf);
+
+    hcfree (css_buf);
+
+    if (rc == -1) status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_COMMAND);
+
+    return rc;
+  }
+
+  HCFILE fp;
+
+  if (hc_fopen (&fp, arg, "r") == false)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", arg, hc_fopen_strerror ());
+
+    hcfree (css_buf);
+
+    status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_COMMAND);
+
+    return -1;
+  }
+
+  mf_t *mfs_buf = (mf_t *) hccalloc (MAX_MFS, sizeof (mf_t));
+
+  char *line_buf = (char *) hcmalloc (HCBUFSIZ_LARGE);
+
+  int rc = 0;
+
+  while (!hc_feof (&fp))
+  {
+    const size_t line_len = fgetl (&fp, line_buf, HCBUFSIZ_LARGE);
+
+    if (line_len == 0) continue;
+
+    if (line_buf[0] == '#') continue;
+
+    size_t mfs_cnt = 0;
+
+    if (maskfile_split (hashcat_ctx, line_buf, mfs_buf, &mfs_cnt) == -1)
+    {
+      rc = -1;
+
+      break;
+    }
+
+    const char *charsets[8] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+
+    for (size_t i = 0; i < mfs_cnt; i++)
+    {
+      charsets[i] = mfs_buf[i].mf_buf;
+    }
+
+    if (mask_exclude_add (hashcat_ctx, charsets, mfs_buf[mfs_cnt].mf_buf, css_buf) == -1)
+    {
+      event_log_error (hashcat_ctx, "%s: Invalid line '%s'", arg, line_buf);
+
+      rc = -1;
+
+      break;
+    }
+  }
+
+  hc_fclose (&fp);
+
+  hcfree (line_buf);
+  hcfree (mfs_buf);
+  hcfree (css_buf);
+
+  if (rc == -1) status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_COMMAND);
+
+  return rc;
+}
+
+void mask_exclude_destroy (hashcat_ctx_t *hashcat_ctx)
+{
+  mask_exclude_t *mask_exclude = hashcat_ctx->mask_exclude;
+
+  if (mask_exclude->enabled == false) return;
+
+  for (u32 len = 0; len <= PW_MAX; len++)
+  {
+    hcfree (mask_exclude->trees[len].nodes_buf);
+    hcfree (mask_exclude->trees[len].edges_buf);
+  }
+
+  memset (mask_exclude, 0, sizeof (mask_exclude_t));
+}
+
+// Every node of a tree is as deep as the position it stands for, so the candidate is spelled out once
+// pw_pos reaches its length. An edge is only taken when its charset holds the next character. Where
+// two charsets at the same place overlap, both are tried.
+
+static bool mask_exclude_walk (const mask_exclude_tree_t *tree, const u32 node, const u8 *pw_buf, const u32 pw_len, const u32 pw_pos)
+{
+  if (pw_pos == pw_len) return true;
+
+  const u32 chr = pw_buf[pw_pos];
+
+  for (u32 edge_idx = tree->nodes_buf[node]; edge_idx != MASK_EXCLUDE_NONE; edge_idx = tree->edges_buf[edge_idx].next)
+  {
+    const mask_exclude_edge_t *edge = &tree->edges_buf[edge_idx];
+
+    if ((edge->bits[chr >> 5] & (1u << (chr & 31))) == 0) continue;
+
+    if (mask_exclude_walk (tree, edge->node, pw_buf, pw_len, pw_pos + 1) == true) return true;
+  }
+
+  return false;
+}
+
+// Whether a candidate is one of the masks, so a finished attack on that mask has already tried it.
+
+bool mask_exclude_match (const mask_exclude_t *mask_exclude, const u8 *pw_buf, const u32 pw_len)
+{
+  if (pw_len > PW_MAX) return false;
+
+  const mask_exclude_tree_t *tree = &mask_exclude->trees[pw_len];
+
+  if (tree->nodes_cnt == 0) return false;
+
+  const bool match = mask_exclude_walk (tree, 0, pw_buf, pw_len, 0);
+
+  return match;
 }

@@ -80,4 +80,8 @@ int   mask_ctx_init           (hashcat_ctx_t *hashcat_ctx);
 void  mask_ctx_destroy        (hashcat_ctx_t *hashcat_ctx);
 int   mask_ctx_parse_maskfile (hashcat_ctx_t *hashcat_ctx);
 
+int   mask_exclude_init       (hashcat_ctx_t *hashcat_ctx);
+void  mask_exclude_destroy    (hashcat_ctx_t *hashcat_ctx);
+bool  mask_exclude_match      (const mask_exclude_t *mask_exclude, const u8 *pw_buf, const u32 pw_len);
+
 #endif // HC_MPSP_H
