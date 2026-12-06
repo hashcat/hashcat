@@ -1298,6 +1298,7 @@ typedef enum user_options_map
   IDX_PROFILE_DIR               = 0xff94,
   IDX_PROGRESS_ONLY             = 0xff38,
   IDX_QUIET                     = 0xff39,
+  IDX_REJECT_MASKS              = 0xff95,
   IDX_REMOVE                    = 0xff3a,
   IDX_REMOVE_TIMER              = 0xff3b,
   IDX_RESTORE                   = 0xff3c,
@@ -3332,6 +3333,7 @@ typedef struct user_options
   char        *outfile;
   char        *outfile_check_dir;
   char        *potfile_path;
+  char        *reject_masks;
   char        *restore_file_path;
   char       **rp_files;
   char        *rp_gen_func_sel;
@@ -3707,6 +3709,42 @@ typedef struct combi_lookup
   u32   miss_chr;
 
 } combi_lookup_t;
+
+// The masks --reject-masks names, one tree per length. An edge is the 256 bit set of characters a
+// position allows, and masks that agree on a prefix share its edges. Charsets such as ?l and ?d do not
+// overlap, so a candidate follows a single path instead of being held against every mask in turn.
+
+#define MASK_REJECT_NONE 0xffffffff
+
+typedef struct mask_reject_edge
+{
+  u32  bits[8];
+  u32  node;    // the node this edge leads to
+  u32  next;    // the next edge that leaves the same node, or MASK_REJECT_NONE
+
+} mask_reject_edge_t;
+
+typedef struct mask_reject_tree
+{
+  // A node is the index of its first edge, and node 0 is the root.
+
+  u32                *nodes_buf;
+  u32                 nodes_cnt;
+  u32                 nodes_max;
+
+  mask_reject_edge_t *edges_buf;
+  u32                 edges_cnt;
+  u32                 edges_max;
+
+} mask_reject_tree_t;
+
+typedef struct mask_reject
+{
+  bool                enabled;
+
+  mask_reject_tree_t  trees[PW_MAX + 1];
+
+} mask_reject_t;
 
 typedef struct mask_ctx
 {
@@ -4291,6 +4329,7 @@ typedef struct hashcat_status
   u128        brain_rejects_attacks;
   u64         brain_rejects_hashes;
   #endif
+  u64         mask_rejects;
   u128        progress_restored;
   u128        progress_skip;
 
@@ -4466,6 +4505,10 @@ typedef struct status_ctx
   u128 brain_rejects_attacks;
   u64  brain_rejects_hashes;
   #endif
+
+  // The share of words_progress_rejected that --reject-masks dropped.
+
+  u64  mask_rejects;
 
   int bypass_digests_done_new;  // --bypass-threshold cracked counter
 
@@ -4955,6 +4998,7 @@ struct hashcat_ctx
   logfile_ctx_t         *logfile_ctx;
   loopback_ctx_t        *loopback_ctx;
   mask_ctx_t            *mask_ctx;
+  mask_reject_t         *mask_reject;
   module_ctx_t          *module_ctx;
   backend_ctx_t         *backend_ctx;
   outcheck_ctx_t        *outcheck_ctx;

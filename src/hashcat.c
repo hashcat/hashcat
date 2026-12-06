@@ -1233,6 +1233,7 @@ static void outer_loop_destroy (hashcat_ctx_t *hashcat_ctx)
   hashconfig_destroy      (hashcat_ctx);
   hashes_destroy          (hashcat_ctx);
   mask_ctx_destroy        (hashcat_ctx);
+  mask_reject_destroy     (hashcat_ctx);
   status_progress_destroy (hashcat_ctx);
   generic_ctx_destroy     (hashcat_ctx);
   straight_ctx_destroy    (hashcat_ctx);
@@ -1837,6 +1838,13 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
     return -1;
   }
 
+  if (mask_reject_init (hashcat_ctx) == -1)
+  {
+    outer_loop_destroy (hashcat_ctx);
+
+    return -1;
+  }
+
   EVENT (EVENT_CANDIDATE_SOURCE_POST);
 
   /**
@@ -2403,6 +2411,7 @@ int hashcat_init (hashcat_ctx_t *hashcat_ctx, void (*event) (const u32, struct h
   hashcat_ctx->logfile_ctx        = (logfile_ctx_t *)         hcmalloc (sizeof (logfile_ctx_t));
   hashcat_ctx->loopback_ctx       = (loopback_ctx_t *)        hcmalloc (sizeof (loopback_ctx_t));
   hashcat_ctx->mask_ctx           = (mask_ctx_t *)            hcmalloc (sizeof (mask_ctx_t));
+  hashcat_ctx->mask_reject        = (mask_reject_t *)         hcmalloc (sizeof (mask_reject_t));
   hashcat_ctx->module_ctx         = (module_ctx_t *)          hcmalloc (sizeof (module_ctx_t));
   hashcat_ctx->backend_ctx        = (backend_ctx_t *)         hcmalloc (sizeof (backend_ctx_t));
   hashcat_ctx->outcheck_ctx       = (outcheck_ctx_t *)        hcmalloc (sizeof (outcheck_ctx_t));
@@ -2458,6 +2467,7 @@ void hashcat_destroy (hashcat_ctx_t *hashcat_ctx)
   hcfree (hashcat_ctx->logfile_ctx);
   hcfree (hashcat_ctx->loopback_ctx);
   hcfree (hashcat_ctx->mask_ctx);
+  hcfree (hashcat_ctx->mask_reject);
   hcfree (hashcat_ctx->module_ctx);
   hcfree (hashcat_ctx->backend_ctx);
   hcfree (hashcat_ctx->outcheck_ctx);
@@ -3858,6 +3868,7 @@ int hashcat_get_status (hashcat_ctx_t *hashcat_ctx, hashcat_status_t *hashcat_st
   hashcat_status->brain_rejects_attacks       = status_get_brain_rejects_attacks      (hashcat_ctx);
   hashcat_status->brain_rejects_hashes        = status_get_brain_rejects_hashes       (hashcat_ctx);
   #endif
+  hashcat_status->mask_rejects                = status_get_mask_rejects               (hashcat_ctx);
   hashcat_status->progress_restored           = status_get_progress_restored          (hashcat_ctx);
   hashcat_status->progress_skip               = status_get_progress_skip              (hashcat_ctx);
   hashcat_status->restore_point               = status_get_restore_point              (hashcat_ctx);

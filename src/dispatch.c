@@ -23,6 +23,7 @@
 #include "convert.h"
 #include "user_options.h"
 #include "bridges.h"
+#include "mpsp.h"
 
 #ifdef WITH_BRAIN
 #include "brain.h"
@@ -391,6 +392,8 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
 
   slow_fill_state_t *sc = (slow_fill_state_t *) state;
 
+  const mask_reject_t *mask_reject = hashcat_ctx->mask_reject;
+
   // pws_pre holds a batch's candidates so the brain can reject some of them once the whole batch has
   // been hashed, which it cannot know while the batch is still being built. Without the brain nothing
   // rejects anything after the fact, so the candidate goes straight into the batch and the staging
@@ -433,6 +436,8 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
     u64 words_extra = pre_rejects;
 
     pre_rejects = 0;
+
+    u64 mask_rejects = 0;
 
     #ifdef WITH_BRAIN
     u64 brain_rejects_attacks = 0;
@@ -547,6 +552,20 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
 
             continue;
           }
+        }
+
+        // Dropped before the brain hashes it, so a candidate a finished mask attack already tried
+        // costs neither a device slot nor a brain entry.
+
+        if ((mask_reject->enabled == true) && (mask_reject_match (mask_reject, sc->out_buf, sc->out_len[0]) == true))
+        {
+          pre_rejects++;
+
+          mask_rejects++;
+
+          fill_slow_from (batch, &runs_pre, stage, device_param->pws_pre_cnt, i + 1);
+
+          continue;
         }
 
         #ifdef WITH_BRAIN
@@ -677,6 +696,8 @@ static int fill_slow (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_para
       status_ctx->brain_rejects_attacks += brain_rejects_attacks;
       status_ctx->brain_rejects_hashes  += brain_rejects_hashes;
       #endif
+
+      status_ctx->mask_rejects += mask_rejects;
 
       hc_thread_mutex_unlock (status_ctx->mux_counter);
     }

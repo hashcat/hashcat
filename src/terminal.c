@@ -3678,6 +3678,8 @@ void status_display_status_json (hashcat_ctx_t *hashcat_ctx)
   json_kv_uint (&js, "brain_rejected_candidate", hashcat_status->brain_rejects_hashes);
   #endif
 
+  json_kv_uint (&js, "mask_rejected", hashcat_status->mask_rejects);
+
   json_key (&js, "devices");
   json_array_begin (&js);
 
@@ -4617,6 +4619,15 @@ void status_display (hashcat_ctx_t *hashcat_ctx)
           u128_to_dec (progress_buf1, hashcat_status->progress_rejected));
 
         break;
+    }
+
+    // Rejected counts length and rule rejects as well. This is the share of it --reject-masks saved.
+
+    if (user_options->reject_masks != NULL)
+    {
+      event_log_info (hashcat_ctx,
+        "Rejected.Mask....: %" PRIu64,
+        hashcat_status->mask_rejects);
     }
   }
 
