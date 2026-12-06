@@ -27,6 +27,33 @@ typedef struct pbkdf2_sha256_tmp
 
 } pbkdf2_sha256_tmp_t;
 
+// out[0..7] is the running PBKDF2 output. out[8..15] keeps it as it was after 2^lg2 iterations,
+// which is the AES key, and out[16..23] as it was 16 iterations later, which is the hash key. The
+// last 16 iterations give the password check value. A type 1 hash has no password check value, so
+// the host hook is handed the two keys instead.
+
+// One per hash. The host keeps more behind these words: what a type 1 line is written back from.
+
+typedef struct rar50
+{
+  u32 iv[4];
+
+  u32 type;
+  u32 psw_check[2];
+
+  u32 host_only[17]; // the struct is 96 bytes on the host
+
+} rar50_t;
+
+typedef struct rar50_hook
+{
+  u32 key[8];
+  u32 hash_key[8];
+
+  u32 hook_success;
+
+} rar50_hook_t;
+
 DECLSPEC void hmac_sha256_run_V (PRIVATE_AS u32x *w0, PRIVATE_AS u32x *w1, PRIVATE_AS u32x *w2, PRIVATE_AS u32x *w3, PRIVATE_AS u32x *ipad, PRIVATE_AS u32x *opad, PRIVATE_AS u32x *digest)
 {
   digest[0] = ipad[0];
@@ -69,7 +96,7 @@ DECLSPEC void hmac_sha256_run_V (PRIVATE_AS u32x *w0, PRIVATE_AS u32x *w1, PRIVA
   sha256_transform_vector (w0, w1, w2, w3, digest);
 }
 
-KERNEL_FQ KERNEL_FA void m13000_init (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
+KERNEL_FQ KERNEL_FA void m46800_init (KERN_ATTR_TMPS_HOOKS_ESALT (pbkdf2_sha256_tmp_t, rar50_hook_t, rar50_t))
 {
   /**
    * base
@@ -101,7 +128,7 @@ KERNEL_FQ KERNEL_FA void m13000_init (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
   tmps[gid].opad[6] = sha256_hmac_ctx.opad.h[6];
   tmps[gid].opad[7] = sha256_hmac_ctx.opad.h[7];
 
-  sha256_hmac_update_global (&sha256_hmac_ctx, salt_bufs[DIGESTS_OFFSET_HOST].salt_buf, salt_bufs[SALT_POS_HOST].salt_len);
+  sha256_hmac_update_global (&sha256_hmac_ctx, salt_bufs[SALT_POS_HOST].salt_buf, salt_bufs[SALT_POS_HOST].salt_len);
 
   for (u32 i = 0, j = 1; i < 8; i += 8, j += 1)
   {
@@ -151,9 +178,18 @@ KERNEL_FQ KERNEL_FA void m13000_init (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
     tmps[gid].out[i + 6] = tmps[gid].dgst[i + 6];
     tmps[gid].out[i + 7] = tmps[gid].dgst[i + 7];
   }
+
+  // With a single iteration the AES key is the first block as it stands. The loop overwrites it
+  // for every larger count.
+
+  for (u32 i = 0; i < 8; i++)
+  {
+    tmps[gid].out[ 8 + i] = tmps[gid].out[i];
+    tmps[gid].out[16 + i] = 0;
+  }
 }
 
-KERNEL_FQ KERNEL_FA void m13000_loop (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
+KERNEL_FQ KERNEL_FA void m46800_loop (KERN_ATTR_TMPS_HOOKS_ESALT (pbkdf2_sha256_tmp_t, rar50_hook_t, rar50_t))
 {
   const u64 gid = get_global_id (0);
 
@@ -179,6 +215,14 @@ KERNEL_FQ KERNEL_FA void m13000_loop (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
   opad[5] = packv (tmps, opad, gid, 5);
   opad[6] = packv (tmps, opad, gid, 6);
   opad[7] = packv (tmps, opad, gid, 7);
+
+  // salt_iter is 2^lg2 + 31, the iterations left after the one init did. The output after the
+  // iteration at these two positions is the AES key and the hash key.
+
+  const u32 salt_iter = salt_bufs[SALT_POS_HOST].salt_iter;
+
+  const u32 key_pos      = salt_iter - 33;
+  const u32 hash_key_pos = salt_iter - 17;
 
   for (u32 i = 0; i < 8; i += 8)
   {
@@ -237,6 +281,24 @@ KERNEL_FQ KERNEL_FA void m13000_loop (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
       out[5] ^= dgst[5];
       out[6] ^= dgst[6];
       out[7] ^= dgst[7];
+
+      const u32 iter_pos = LOOP_POS + j;
+
+      if (iter_pos == key_pos)
+      {
+        for (u32 k = 0; k < 8; k++)
+        {
+          unpackv (tmps, out, gid, 8 + k, out[k]);
+        }
+      }
+
+      if (iter_pos == hash_key_pos)
+      {
+        for (u32 k = 0; k < 8; k++)
+        {
+          unpackv (tmps, out, gid, 16 + k, out[k]);
+        }
+      }
     }
 
     unpackv (tmps, dgst, gid, i + 0, dgst[0]);
@@ -259,7 +321,26 @@ KERNEL_FQ KERNEL_FA void m13000_loop (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
   }
 }
 
-KERNEL_FQ KERNEL_FA void m13000_comp (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
+KERNEL_FQ KERNEL_FA void m46800_hook23 (KERN_ATTR_TMPS_HOOKS_ESALT (pbkdf2_sha256_tmp_t, rar50_hook_t, rar50_t))
+{
+  const u64 gid = get_global_id (0);
+
+  if (gid >= GID_CNT) return;
+
+  // Only a type 1 hash is verified on the host.
+
+  if (salt_bufs[SALT_POS_HOST].salt_buf[4] != 1) return;
+
+  for (u32 i = 0; i < 8; i++)
+  {
+    hooks[gid].key[i]      = tmps[gid].out[ 8 + i];
+    hooks[gid].hash_key[i] = tmps[gid].out[16 + i];
+  }
+
+  hooks[gid].hook_success = 0;
+}
+
+KERNEL_FQ KERNEL_FA void m46800_comp (KERN_ATTR_TMPS_HOOKS_ESALT (pbkdf2_sha256_tmp_t, rar50_hook_t, rar50_t))
 {
   /**
    * base
@@ -269,40 +350,36 @@ KERNEL_FQ KERNEL_FA void m13000_comp (KERN_ATTR_TMPS (pbkdf2_sha256_tmp_t))
 
   if (gid >= GID_CNT) return;
 
-  const u64 lid = get_local_id (0);
+  // Called once per hash of the salt group, with the hash's position in LOOP_POS.
 
-  u32 outl4[4];
+  const u32 digest_pos = LOOP_POS;
+  const u32 digest_cur = DIGESTS_OFFSET_HOST + digest_pos;
 
-  outl4[0] = tmps[gid].out[0];
-  outl4[1] = tmps[gid].out[2];
-  outl4[2] = tmps[gid].out[4];
-  outl4[3] = tmps[gid].out[6];
+  // Type 1: the host hook decrypted the entry and compared its checksum.
 
-  u32 outr4[4];
+  if (esalt_bufs[digest_cur].type == 1)
+  {
+    if (hooks[gid].hook_success == 1)
+    {
+      if (hc_atomic_inc (&hashes_shown[digest_cur]) == 0)
+      {
+        mark_hash (plains_buf, d_return_buf, SALT_POS_HOST, DIGESTS_CNT, digest_pos, digest_cur, gid, 0, 0, 0);
+      }
+    }
 
-  outr4[0] = tmps[gid].out[1];
-  outr4[1] = tmps[gid].out[3];
-  outr4[2] = tmps[gid].out[5];
-  outr4[3] = tmps[gid].out[7];
+    return;
+  }
 
-  u32 outl = outl4[0]
-           ^ outl4[1]
-           ^ outl4[2]
-           ^ outl4[3];
+  // Type 0: the 32 byte output folds down to the 8 byte password check value.
 
-  u32 outr = outr4[0]
-           ^ outr4[1]
-           ^ outr4[2]
-           ^ outr4[3];
+  const u32 outl = tmps[gid].out[0] ^ tmps[gid].out[2] ^ tmps[gid].out[4] ^ tmps[gid].out[6];
+  const u32 outr = tmps[gid].out[1] ^ tmps[gid].out[3] ^ tmps[gid].out[5] ^ tmps[gid].out[7];
 
-  const u32 r0 = outl;
-  const u32 r1 = outr;
-  const u32 r2 = 0;
-  const u32 r3 = 0;
-
-  #define il_pos 0
-
-  #ifdef KERNEL_STATIC
-  #include COMPARE_M
-  #endif
+  if (outl == esalt_bufs[digest_cur].psw_check[0] && outr == esalt_bufs[digest_cur].psw_check[1])
+  {
+    if (hc_atomic_inc (&hashes_shown[digest_cur]) == 0)
+    {
+      mark_hash (plains_buf, d_return_buf, SALT_POS_HOST, DIGESTS_CNT, digest_pos, digest_cur, gid, 0, 0, 0);
+    }
+  }
 }

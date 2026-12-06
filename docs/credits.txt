@@ -58,7 +58,7 @@ Jeremi "epixoip" Gosney <jgosney@terahash.com> (@jmgosney)
 
 magnum
 
-* RAR3 Huffman validity check in the -m 23800 kernel module
+* RAR 3.0 Huffman validity check in the -m 46700 module
 
 Other contributors to hashcat
 
@@ -70,7 +70,9 @@ Other contributors to hashcat
 * zlib by Jean-loup Gailly and Mark Adler (loaded at runtime)
 * zstd by Yann Collet (@Cyan4973) (loaded at runtime)
 * micro-ecc by Ken MacKay (used as reference for some secp256k1 operations)
-* PPMd var.H by Dmitry Shkarin and Dmitry Subbotin, in Igor Pavlov's 7-Zip implementation (vendored)
+* PPMd var.H by Dmitry Shkarin and Dmitry Subbotin (the PPM model of mode 46700 is written after the edition UnRAR carries, see docs/license_libs/PPMD_LICENSE.txt)
+* UnRAR by Alexander Roshal (the decompressors and the RAR 1.5 and 2.0 ciphers of modes 46500 to 46800 are written after its source, see docs/license_libs/UNRAR_LICENSE.txt)
+* zlib of Chromium by The Chromium Authors (the CRC32 with carry-less multiplication of modes 46500 to 46800 follows its crc32_simd.c, see docs/license_libs/CHROMIUM_LICENSE.txt)
 
 # hashcat implements the following algorithms designed by others:
 

@@ -248,7 +248,7 @@ KERNEL_FQ KERNEL_FA void gpu_atinit (KERN_ATTR_GPU_ATINIT)
   pw.i[63] = 0; // yep that's faster
 
   //pw.pw_len = 1 + (l32 & 15);
-  pw.pw_len = 7; // some algorithms are very sensible on this (example: 12500)
+  pw.pw_len = 7; // some algorithms are very sensible on this (example: RAR 3.0)
 
   buf[gid] = pw;
 }

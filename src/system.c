@@ -61,8 +61,8 @@ void setup_environment_variables (const folder_config_t *folder_config)
   #endif
 
   // the Intel CPU runtime vectorizes each kernel on its own, on top of our explicit vector types.
-  // that costs compile time on every kernel it builds, and with it on, the RAR3 optimized kernels
-  // of 12500 and 23700 fault
+  // that costs compile time on every kernel it builds, and with it on, the RAR 3.0 optimized kernels
+  // of the former modes 12500 and 23700 faulted
 
   if (getenv ("CL_CONFIG_CPU_VECTORIZER_MODE") == NULL)
     putenv ((char *) "CL_CONFIG_CPU_VECTORIZER_MODE=1");
