@@ -100,6 +100,7 @@ ALIAS_nv_sm50_or_higher                         3       18000   2       A       
 ALIAS_nv_sm50_or_higher                         3       18700   8       A       A
 ALIAS_nv_sm50_or_higher                         3       20710   2       A       A
 ALIAS_nv_sm50_or_higher                         3       25400   2       A       A
+ALIAS_nv_sm50_or_higher                         3       25410   2       A       A
 ALIAS_nv_sm50_or_higher                         3       99999   8       A       A
 
 ALIAS_AMD                                       3       0       8       A       A

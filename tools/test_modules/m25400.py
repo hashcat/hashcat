@@ -110,14 +110,25 @@ def module_generate_hash(word, salt=None, iterations=None, u=None, o=None, P=Non
   if u_pass is None:
     u_pass = ""
 
+  # OWNER PASSWORD
+  o_key = pdf_compute_encryption_key_owner(word, R)
+
+  up = _as_bytes(u_pass)
+
+  o = ARC4.new(o_key).encrypt(up + PDF_PADDING[0:32 - len(up)])
+
+  if R >= 3:
+    for x in range(1, 20):
+      s = bytes(o_key[i] ^ x for i in range(16))
+
+      o = ARC4.new(s).encrypt(o)
+
   # USER PASSWORD
-  # do not recompute a known $u: without the user password there is no way to regenerate it.
+  # U comes from the user password that O encrypts, and from O itself, as a PDF writer derives it.
+  # Do not recompute a known $u: without the user password there is no way to regenerate it.
 
   if u == "0" * 64:
-    if u_pass == "":
-      res = pdf_compute_encryption_key_user(word, id_hex, o, P, R, enc)
-    else:
-      res = pdf_compute_encryption_key_user(u_pass, id_hex, o, P, R, enc)
+    res = pdf_compute_encryption_key_user(u_pass, id_hex, o.hex(), P, R, enc)
 
     digest = _md5(PDF_PADDING + bytes.fromhex(id_hex))
 
@@ -131,22 +142,6 @@ def module_generate_hash(word, salt=None, iterations=None, u=None, o=None, P=Non
     u += bytes.fromhex(u_save)[16:32]
   else:
     u = bytes.fromhex(u)
-
-  # OWNER PASSWORD
-  o_key = pdf_compute_encryption_key_owner(word, R)
-
-  if u_pass == "":
-    o = ARC4.new(o_key).encrypt(PDF_PADDING[0:32])
-  else:
-    up = _as_bytes(u_pass)
-
-    o = ARC4.new(o_key).encrypt(up + PDF_PADDING[0:32 - len(up)])
-
-  if R >= 3:
-    for x in range(1, 20):
-      s = bytes(o_key[i] ^ x for i in range(16))
-
-      o = ARC4.new(s).encrypt(o)
 
   if u_pass == "":
     return "$pdf$%d*%d*128*%d*%d*16*%s*32*%s*32*%s" % (V, R, P, enc, id_hex, u.hex(), o.hex())

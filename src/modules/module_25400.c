@@ -289,7 +289,7 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   token.sep[4]      = '*';
   token.len_min[4]  = 1;
-  token.len_max[4]  = 6;
+  token.len_max[4]  = 11;
   token.attr[4]     = TOKEN_ATTR_VERIFY_LENGTH;
 
   token.sep[5]      = '*';
@@ -362,7 +362,7 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   const int V = strtol ((const char *) V_pos, NULL, 10);
   const int R = strtol ((const char *) R_pos, NULL, 10);
-  const int P = strtol ((const char *) P_pos, NULL, 10);
+  const int P = (int) strtoll ((const char *) P_pos, NULL, 10);
 
   int vr_ok = 0;
 
@@ -593,11 +593,16 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   const pdf_t *pdf = (const pdf_t *) esalt_buf;
 
+  // A user password is a token of its own. Without the separator in front of it, the line runs it
+  // into the O value and no longer parses.
+
+  const char *u_pass_sep = (pdf->u_pass_len > 0) ? "*" : "";
+
   if (pdf->id_len == 32)
   {
-    const char *line_format = "$pdf$%d*%d*%d*%u*%d*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%.*s";
+    const char *line_format = "$pdf$%d*%d*%d*%u*%d*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%s%.*s";
 
-    if (pdf->P_minus == 1) line_format = "$pdf$%d*%d*%d*%d*%d*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%.*s";
+    if (pdf->P_minus == 1) line_format = "$pdf$%d*%d*%d*%d*%d*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%s%.*s";
 
     line_len = snprintf (line_buf, line_size, line_format,
       pdf->V,
@@ -632,6 +637,7 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
       byte_swap_32 (pdf->o_buf[5]),
       byte_swap_32 (pdf->o_buf[6]),
       byte_swap_32 (pdf->o_buf[7]),
+      u_pass_sep,
       // u_pass_buf is 32 bytes and the parser accepts a user password of exactly 32, which fills it
       // with no terminator, so %s read the byte after the array and printed it into the line. The
       // length the parser measured is printed instead.
@@ -642,9 +648,9 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
   }
   else
   {
-    const char *line_format = "$pdf$%d*%d*%d*%u*%d*%d*%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%.*s";
+    const char *line_format = "$pdf$%d*%d*%d*%u*%d*%d*%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%s%.*s";
 
-    if (pdf->P_minus == 1) line_format = "$pdf$%d*%d*%d*%d*%d*%d*%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%.*s";
+    if (pdf->P_minus == 1) line_format = "$pdf$%d*%d*%d*%d*%d*%d*%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x*%d*%08x%08x%08x%08x%08x%08x%08x%08x%s%.*s";
 
     line_len = snprintf (line_buf, line_size, line_format,
       pdf->V,
@@ -675,6 +681,7 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
       byte_swap_32 (pdf->o_buf[5]),
       byte_swap_32 (pdf->o_buf[6]),
       byte_swap_32 (pdf->o_buf[7]),
+      u_pass_sep,
       // u_pass_buf is 32 bytes and the parser accepts a user password of exactly 32, which fills it
       // with no terminator, so %s read the byte after the array and printed it into the line. The
       // length the parser measured is printed instead.
