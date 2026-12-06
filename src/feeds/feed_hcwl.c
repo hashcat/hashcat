@@ -252,6 +252,41 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
 
   if (g->packed == 1)
   {
+    // A container is untrusted input. An understated max_word_len would route over-long words onto the
+    // device decode path, where the decoders clamp the emitted candidate to the mode's pw_max while
+    // gidd_to_pw_t_hcwl () reconstructs the full decoded word -- so a crack would report a plaintext that
+    // does not hash to its digest. Decode every word once here and refuse a container whose longest word
+    // exceeds the declared maximum. O(words), at load only; blocks are independent, so prevlen resets at
+    // each block start, matching the device decoders and the host recovery.
+
+    {
+      u8  vprev[HCWL_MAXW + 1];
+      u8  vcur[HCWL_MAXW + 1];
+      u64 vmax = 0;
+
+      for (u64 b = 0; b < num_blocks; b++)
+      {
+        u64 voff = g->dir[b];
+        u32 vpl  = 0;
+
+        while (voff < g->dir[b + 1])
+        {
+          u32 vlen;
+
+          voff = hcwl_decode_word (g->stream, voff, stream_len, 1, vprev, &vpl, vcur, &vlen);
+
+          if (vlen > vmax) vmax = vlen;
+        }
+      }
+
+      if (vmax > g->h->max_word_len)
+      {
+        error_set (global_ctx, "%s: a container word is %llu bytes, over the declared max_word_len %u", path, (unsigned long long) vmax, g->h->max_word_len);
+
+        return false;
+      }
+    }
+
     global_ctx->bulk_ready      = true;
     global_ctx->bulk_stream     = g->stream;
     global_ctx->bulk_dir        = g->dir;
