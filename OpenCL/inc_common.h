@@ -111,6 +111,9 @@
 #define _KERN_ATTR_ESALT(e)                KERN_ATTR (GLOBAL_AS,   GLOBAL_AS   const bf_t      *g_bfs_buf,     void, void, e)
 #define _KERN_ATTR_RULES()                 KERN_ATTR (GLOBAL_AS,   GLOBAL_AS   const bf_t      *g_bfs_buf,     void, void, void)
 #define _KERN_ATTR_RULES_ESALT(e)          KERN_ATTR (GLOBAL_AS,   GLOBAL_AS   const bf_t      *g_bfs_buf,     void, void, e)
+#define _KERN_ATTR_FCWL()                  KERN_ATTR (GLOBAL_AS,   GLOBAL_AS   const bf_t      *g_bfs_buf,     void, void, void),  \
+  MAYBE_UNUSED GLOBAL_AS const u32      *fcwl_stream,                                                                              \
+  MAYBE_UNUSED GLOBAL_AS const pw_idx_t *fcwl_dir
 #define _KERN_ATTR_PCFG()                  KERN_ATTR (GLOBAL_AS,   GLOBAL_AS   const bf_t      *g_bfs_buf,     void, void, void),  \
   MAYBE_UNUSED GLOBAL_AS const pcfg_cell_t *pcfg_cells,                                                                            \
   MAYBE_UNUSED GLOBAL_AS const u32          *pcfg_pool,                                                                            \
@@ -137,6 +140,9 @@
 #define _KERN_ATTR_ESALT(e)                KERN_ATTR (GLOBAL_AS,   CONSTANT_AS const bf_t      *bfs_buf,       void, void, e)
 #define _KERN_ATTR_RULES()                 KERN_ATTR (CONSTANT_AS, GLOBAL_AS   const bf_t      *bfs_buf,       void, void, void)
 #define _KERN_ATTR_RULES_ESALT(e)          KERN_ATTR (CONSTANT_AS, GLOBAL_AS   const bf_t      *bfs_buf,       void, void, e)
+#define _KERN_ATTR_FCWL()                  KERN_ATTR (CONSTANT_AS, GLOBAL_AS   const bf_t      *bfs_buf,       void, void, void),  \
+  MAYBE_UNUSED GLOBAL_AS const u32      *fcwl_stream,                                                                              \
+  MAYBE_UNUSED GLOBAL_AS const pw_idx_t *fcwl_dir
 #define _KERN_ATTR_PCFG()                  KERN_ATTR (PCFG_RULES_AS, PCFG_BFS_AS const bf_t    *bfs_buf,       void, void, void),  \
   MAYBE_UNUSED GLOBAL_AS const pcfg_cell_t *pcfg_cells,                                                                            \
   MAYBE_UNUSED GLOBAL_AS const u32          *pcfg_pool,                                                                            \
@@ -193,6 +199,7 @@
 #define KERN_ATTR_ESALT(e)                     _KERN_ATTR_ESALT(e), KERN_ATTR_MAIN_PARAMS
 #define KERN_ATTR_RULES()                      _KERN_ATTR_RULES(), KERN_ATTR_MAIN_PARAMS
 #define KERN_ATTR_RULES_ESALT(e)               _KERN_ATTR_RULES_ESALT(e), KERN_ATTR_MAIN_PARAMS
+#define KERN_ATTR_FCWL()                       _KERN_ATTR_FCWL(), KERN_ATTR_MAIN_PARAMS
 #define KERN_ATTR_PCFG()                       _KERN_ATTR_PCFG(), KERN_ATTR_MAIN_PARAMS
 #define KERN_ATTR_PCFG_ESALT(e)                _KERN_ATTR_PCFG_ESALT(e), KERN_ATTR_MAIN_PARAMS
 #define KERN_ATTR_TMPS(t)                      _KERN_ATTR_TMPS(t), KERN_ATTR_MAIN_PARAMS
@@ -208,6 +215,7 @@
 #define KERN_ATTR_ESALT(e)                     _KERN_ATTR_ESALT(e)
 #define KERN_ATTR_RULES()                      _KERN_ATTR_RULES()
 #define KERN_ATTR_RULES_ESALT(e)               _KERN_ATTR_RULES_ESALT(e)
+#define KERN_ATTR_FCWL()                       _KERN_ATTR_FCWL()
 #define KERN_ATTR_PCFG()                       _KERN_ATTR_PCFG()
 #define KERN_ATTR_PCFG_ESALT(e)                _KERN_ATTR_PCFG_ESALT(e)
 #define KERN_ATTR_TMPS(t)                      _KERN_ATTR_TMPS(t)
