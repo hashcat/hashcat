@@ -70,6 +70,13 @@ bool keyboard_layout_mapping_check (const char *value, char *err, const size_t e
 
   if (initialize_keyboard_layout_mapping (value, probe, &probe_cnt) == false)
   {
+    if (probe_cnt == -1)
+    {
+      snprintf (err, err_sz, "%s: The file could not be read to its end.", value);
+
+      return false;
+    }
+
     snprintf (err, err_sz, "%s: no keyboard mappings in this file. A mapping is one source and one replacement separated by a single tab.", value);
 
     return false;

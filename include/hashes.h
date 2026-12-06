@@ -53,13 +53,15 @@ typedef enum hashes_probe_flags
 } hashes_probe_flags_t;
 
 // what a probe read: the non-empty lines, those of them that are not a placeholder, and those of
-// them that parsed
+// them that parsed, and whether the file stopped decoding before the probe was done
 
 typedef struct hashes_probe
 {
   u32 lines;
   u32 tried;
   u32 hit;
+
+  bool damaged;
 
 } hashes_probe_t;
 

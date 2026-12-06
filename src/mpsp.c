@@ -841,10 +841,10 @@ static int mp_setup_usr (hashcat_ctx_t *hashcat_ctx, cs_t *mp_sys, cs_t *mp_usr,
     const size_t nread = hc_fread (mp_file, 1, sizeof (mp_file) - 1, &fp);
 
     // (size_t) -1 is a decode error rather than a length, and mp_file[nread] below would write the
-    // terminator at the end of the address space. hc_feof happens to catch this today, because a
-    // stream that stopped decoding is not at its end, but the terminator does not depend on that.
+    // terminator at the end of the address space. A compressed file that stops decoding ends there
+    // without that, and only hc_ferror () tells it from a short file.
 
-    if (nread == (size_t) -1)
+    if ((nread == (size_t) -1) || (hc_ferror (&fp) != 0))
     {
       event_log_error (hashcat_ctx, "%s: Custom charset file could not be read.", buf);
 
@@ -4000,6 +4000,19 @@ int mask_ctx_init (hashcat_ctx_t *hashcat_ctx)
 
               hcfree (line_buf);
 
+              // as in kernel_rules_load (): a damaged compressed mask file is refused, not cut short
+
+              if (hc_ferror (&mask_fp) != 0)
+              {
+                event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", arg);
+
+                hc_fclose (&mask_fp);
+
+                status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+                return -1;
+              }
+
               hc_fclose (&mask_fp);
             }
             else
@@ -4100,6 +4113,19 @@ int mask_ctx_init (hashcat_ctx_t *hashcat_ctx)
         }
 
         hcfree (line_buf);
+
+        // as in kernel_rules_load (): a damaged compressed mask file is refused, not cut short
+
+        if (hc_ferror (&mask_fp) != 0)
+        {
+          event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", arg);
+
+          hc_fclose (&mask_fp);
+
+          status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+          return -1;
+        }
 
         hc_fclose (&mask_fp);
       }

@@ -14,6 +14,7 @@
 #include "path.h"
 #include "recipe.h"
 #include "dynamicx.h"
+#include "status_rc.h"
 
 // John the Ripper writes a hash of one of its dynamic formats as
 //
@@ -888,8 +889,9 @@ int dynamicx_encode (char *out_buf, const hashinfo_t *hash_info, const int tag_l
   return out_len;
 }
 
-// The number in the tag of the first hash in the list, or -1 if there is none. Quiet: an unreadable
-// or missing hash file is what user_options_sanity and hashes_init_stage1 report on, not this.
+// The number in the tag of the first hash in the list, -1 if there is none, or -2 if the hash file
+// stops decoding in what was read of it. Quiet: an unreadable or missing hash file is what
+// user_options_sanity and hashes_init_stage1 report on, not this.
 
 int dynamicx_first_number (hashcat_ctx_t *hashcat_ctx)
 {
@@ -928,7 +930,16 @@ int dynamicx_first_number (hashcat_ctx_t *hashcat_ctx)
       if (line_len > 0) break;
     }
 
+    const bool damaged = (hc_ferror (&fp) != 0);
+
     hc_fclose (&fp);
+
+    if (damaged == true)
+    {
+      hcfree (line_buf);
+
+      return -2;
+    }
   }
   else
   {
@@ -955,6 +966,15 @@ int dynamicx_session_hash_mode (hashcat_ctx_t *hashcat_ctx)
   if (user_options->dynamic_x == false) return 0;
 
   const int dynamic_num = dynamicx_first_number (hashcat_ctx);
+
+  if (dynamic_num == -2)
+  {
+    event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", user_options_extra->hc_hash);
+
+    status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+    return -1;
+  }
 
   if (dynamic_num < 0)
   {

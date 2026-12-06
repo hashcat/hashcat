@@ -360,7 +360,7 @@ static int module_hash_binary_parse (MAYBE_UNUSED const hashconfig_t *hashconfig
   {
     const size_t nread = hc_fread (in, sizeof (hccapx_t), 1, &fp);
 
-    if (nread == 0) break;
+    if (nread != 1) break;
 
     // hashes->hashes_cnt entries were allocated, and under autodetect a file can hold more records than that
 
@@ -457,7 +457,7 @@ static int module_hash_binary_count (MAYBE_UNUSED const hashes_t *hashes)
   {
     const size_t nread = hc_fread (in, sizeof (hccapx_t), 1, &fp);
 
-    if (nread == 0) break;
+    if (nread != 1) break;
 
     count++;
 
@@ -466,7 +466,15 @@ static int module_hash_binary_count (MAYBE_UNUSED const hashes_t *hashes)
 
   hcfree (in);
 
+  // A compressed capture that does not decode to its end is refused, as hashes_init_stage1 () refuses
+  // a damaged text hash file: the records in front of the damage are not the file, and --remove would
+  // write them back over it.
+
+  const bool damaged = (hc_ferror (&fp) != 0);
+
   hc_fclose (&fp);
+
+  if (damaged == true) return PARSER_FILE_DAMAGED;
 
   return (int) count;
 }
