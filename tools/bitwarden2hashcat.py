@@ -29,6 +29,17 @@ except ImportError:
         sys.exit(-1)
 
 
+def is_pbkdf2(email, kdf_type):
+    # Hash-mode 23400 covers only PBKDF2-HMAC-SHA256 (kdfType 0). Data written before the field
+    # existed carries no type and is PBKDF2.
+    if kdf_type is None or kdf_type == 0:
+        return True
+
+    kdf_name = "Argon2id" if kdf_type == 1 else "an unknown KDF (kdfType %s)" % kdf_type
+    print("Skipping %s: the account uses %s, which no hashcat mode covers." % (email, kdf_name), file=sys.stderr)
+    return False
+
+
 def process_sqlite(path):
     try:
         import snappy
@@ -51,8 +62,22 @@ def process_sqlite(path):
     dataValue = snappy.decompress(fetched[0][4])
 
     key_hash = dataValue.split(b"keyHash")[1][9:53].decode()
-    email = dataValue.split(b"email")[1][11:].split(b'\x00')[0].decode()
+    # An email whose length is a multiple of 8 has no zero padding after it, so its length comes
+    # from the string header: bit 31 marks Latin-1, bit 30 is an in-process flag never stored, and
+    # the bits below are the length.
+    email_data = dataValue.split(b"email")[1]
+    email_word = int.from_bytes(email_data[3:7], byteorder="little")
+    email_len = email_word & 0x7fffffff
+    if email_word & 0x80000000:
+        email = email_data[11:11 + email_len].decode("latin-1")
+    else:
+        email = email_data[11:11 + 2 * email_len].decode("utf-16-le")
     iterations = int.from_bytes(dataValue.split(b"kdfIterations")[1][3:7], byteorder="little")
+    kdf_type = None
+    if b"kdfType" in dataValue:
+        kdf_type = int.from_bytes(dataValue.split(b"kdfType")[1][1:5], byteorder="little")
+    if not is_pbkdf2(email, kdf_type):
+        return []
 
     return [(email, key_hash, iterations)]
 
@@ -72,8 +97,9 @@ def process_leveldb(path):
         accIds = json.loads(accIds)
 
         for id in accIds:
-            authAccData = db.Get(id.strip('"').encode())
-            out.append(extract_json_profile(json.loads(authAccData)))
+            authAccData = json.loads(db.Get(id.strip('"').encode()))
+            if is_pbkdf2(authAccData["profile"]["email"], authAccData["profile"].get("kdfType")):
+                out.append(extract_json_profile(authAccData))
 
         return out
     except(KeyError):
@@ -86,6 +112,12 @@ def process_leveldb(path):
         key_hash = db.Get(b'keyHash')\
             .decode("ascii").strip('"')
         iterations = int(db.Get(b'kdfIterations').decode("ascii"))
+        try:
+            kdf_type = json.loads(db.Get(b'kdf'))
+        except KeyError:
+            kdf_type = None
+        if not is_pbkdf2(email, kdf_type):
+            return []
 
     return [(email, key_hash, iterations)]
 
@@ -98,14 +130,15 @@ def process_json(data):
     try:
         user_id = data.get("global_account_activeAccountId", None)
         if user_id:
-            email, hash, iterations = extract_json_profile_new(user_id, data)
+            email, hash, iterations, kdf_type = extract_json_profile_new(user_id, data)
 
             # Both can come back as None when the vault carries the key but not the value, and the
             # iteration count reaches a "%d" further down. Fall through to the older readers instead
             # of returning a row that cannot be formatted.
 
             if hash and iterations:
-                out.append((email, hash, iterations))
+                if is_pbkdf2(email, kdf_type):
+                    out.append((email, hash, iterations))
 
                 return out
     except (KeyError, TypeError):
@@ -116,7 +149,8 @@ def process_json(data):
         accIds = data["authenticatedAccounts"]
         for id in accIds:
             authAccData = data[id.strip('"')]
-            out.append(extract_json_profile(authAccData))
+            if is_pbkdf2(authAccData["profile"]["email"], authAccData["profile"].get("kdfType")):
+                out.append(extract_json_profile(authAccData))
         return out
     except KeyError:
         pass
@@ -126,7 +160,8 @@ def process_json(data):
         email = data["rememberedEmail"]
         hash = data["keyHash"]
         iterations = data["kdfIterations"]
-        out.append((email, hash, iterations))
+        if is_pbkdf2(email, data.get("kdf")):
+            out.append((email, hash, iterations))
         return out
     except KeyError:
         pass
@@ -143,6 +178,7 @@ def extract_json_profile_new(user_id, root_data):
     hash = root_data.get(master_hash_key, None)
     kdf_config = root_data.get(kdf_config_key, {})
     iterations = kdf_config.get("iterations", None) if isinstance(kdf_config, dict) else None
+    kdf_type = kdf_config.get("kdfType", None) if isinstance(kdf_config, dict) else None
     
     # get email - first from global_account_accounts (newest version)
     accounts = root_data.get("global_account_accounts", {})
@@ -155,7 +191,7 @@ def extract_json_profile_new(user_id, root_data):
         profile = account_data.get("profile", {})
         email = profile.get("email", "No email found")
     
-    return email, hash, iterations
+    return email, hash, iterations, kdf_type
 
 
 def extract_json_profile(data):
