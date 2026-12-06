@@ -102,6 +102,7 @@ int user_options_init (hashcat_ctx_t *hashcat_ctx)
   user_options->custom_charset_7           = NULL;
   user_options->custom_charset_8           = NULL;
   user_options->debug_file                 = NULL;
+  user_options->exclude_masks              = NULL;
   user_options->debug_mode                 = DEBUG_MODE;
   user_options->deprecated_check           = DEPRECATED_CHECK;
   user_options->dynamic_x                  = DYNAMIC_X;
@@ -378,6 +379,7 @@ int user_options_getopt (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
       case IDX_POTFILE_PATH:              user_options->potfile_path              = optarg;                          break;
       case IDX_DEBUG_MODE:                user_options->debug_mode                = hc_strtoul (optarg, NULL, 10);   break;
       case IDX_DEBUG_FILE:                user_options->debug_file                = optarg;                          break;
+      case IDX_EXCLUDE_MASKS:             user_options->exclude_masks             = optarg;                          break;
       case IDX_ENCODING_FROM:             user_options->encoding_from             = optarg;                          break;
       case IDX_ENCODING_TO:               user_options->encoding_to               = optarg;                          break;
       case IDX_INDUCTION_DIR:             user_options->induction_dir             = optarg;                          break;
@@ -3675,6 +3677,7 @@ void user_options_logger (hashcat_ctx_t *hashcat_ctx)
   logfile_top_string (user_options->custom_charset_7);
   logfile_top_string (user_options->custom_charset_8);
   logfile_top_string (user_options->debug_file);
+  logfile_top_string (user_options->exclude_masks);
   logfile_top_string (user_options->encoding_from);
   logfile_top_string (user_options->encoding_to);
   logfile_top_string (user_options->induction_dir);

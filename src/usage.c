@@ -166,6 +166,7 @@ static const char *const USAGE_BIG_PRE_HASHMODES[] =
   "     --increment-min             | Num  | Start mask incrementing at X                     | --increment-min=4",
   "     --increment-max             | Num  | Stop mask incrementing at X                      | --increment-max=8",
   " -S, --slow-candidates           |      | Enable slower but advanced candidate generators  |",
+  "     --exclude-masks             | Str  | Skip -S candidates a finished mask already tried | --exclude-masks=done.hcmask",
   "     --bypass-delay              | Num  | Seconds delay between checking bypass threshold  | --bypass-delay=5",
   "     --bypass-threshold          | Num  | Minimum amount of founds to avoid being bypassed | --bypass-threshold=5",
   "     --bypass-eta                | Num  | Bypass queue items estimated longer (seconds)    | --bypass-eta=3600",

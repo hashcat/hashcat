@@ -1242,6 +1242,7 @@ typedef enum user_options_map
   IDX_DYNAMIC_X                 = 0xff55,
   IDX_ENCODING_FROM             = 0xff15,
   IDX_ENCODING_TO               = 0xff16,
+  IDX_EXCLUDE_MASKS             = 0xff95,
   IDX_HASH_COPY                 = 0xff62,
   IDX_HASH_INFO                 = 'H', // 0xff17
   IDX_FORCE                     = 0xff18,
@@ -3320,6 +3321,7 @@ typedef struct user_options
   char        *bridge_parameter4;
   char        *cpu_affinity;
   char        *debug_file;
+  char        *exclude_masks;
   char        *hash_recipe;
   char        *induction_dir;
   char        *lookup;
@@ -3705,6 +3707,42 @@ typedef struct combi_lookup
   u32   miss_chr;
 
 } combi_lookup_t;
+
+// The masks --exclude-masks names, one tree per length. An edge is the 256 bit set of characters a
+// position allows, and masks that agree on a prefix share its edges. Charsets such as ?l and ?d do not
+// overlap, so a candidate follows a single path instead of being held against every mask in turn.
+
+#define MASK_EXCLUDE_NONE 0xffffffff
+
+typedef struct mask_exclude_edge
+{
+  u32  bits[8];
+  u32  node;    // the node this edge leads to
+  u32  next;    // the next edge that leaves the same node, or MASK_EXCLUDE_NONE
+
+} mask_exclude_edge_t;
+
+typedef struct mask_exclude_tree
+{
+  // A node is the index of its first edge, and node 0 is the root.
+
+  u32                 *nodes_buf;
+  u32                  nodes_cnt;
+  u32                  nodes_max;
+
+  mask_exclude_edge_t *edges_buf;
+  u32                  edges_cnt;
+  u32                  edges_max;
+
+} mask_exclude_tree_t;
+
+typedef struct mask_exclude
+{
+  bool                 enabled;
+
+  mask_exclude_tree_t  trees[PW_MAX + 1];
+
+} mask_exclude_t;
 
 typedef struct mask_ctx
 {
@@ -4289,6 +4327,7 @@ typedef struct hashcat_status
   u128        brain_rejects_attacks;
   u64         brain_rejects_hashes;
   #endif
+  u64         mask_rejects;
   u128        progress_restored;
   u128        progress_skip;
 
@@ -4464,6 +4503,10 @@ typedef struct status_ctx
   u128 brain_rejects_attacks;
   u64  brain_rejects_hashes;
   #endif
+
+  // The share of words_progress_rejected that --exclude-masks dropped.
+
+  u64  mask_rejects;
 
   int bypass_digests_done_new;  // --bypass-threshold cracked counter
 
@@ -4953,6 +4996,7 @@ struct hashcat_ctx
   logfile_ctx_t         *logfile_ctx;
   loopback_ctx_t        *loopback_ctx;
   mask_ctx_t            *mask_ctx;
+  mask_exclude_t        *mask_exclude;
   module_ctx_t          *module_ctx;
   backend_ctx_t         *backend_ctx;
   outcheck_ctx_t        *outcheck_ctx;

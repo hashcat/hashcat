@@ -643,6 +643,17 @@ static const option_rule_t option_rules[OPTION_COUNT] =
   {
     .alias        = OPT_HASH_INFO,
   },
+
+  // Only a slow candidate generator builds each candidate on the host, where it can be held against
+  // a mask before the device or the brain sees it.
+
+  [OPT_EXCLUDE_MASKS] =
+  {
+    .type         = OPTION_TYPE_STR,
+    .flags        = OPTION_FLAG_NONEMPTY,
+    .actions      = ACT_CRACK,
+    .requires     = { OPT_SLOW_CANDIDATES },
+  },
   [OPT_FORCE] =
   {
     .type         = OPTION_TYPE_FLAG,
@@ -2475,6 +2486,7 @@ static u32 table_struct_given (const user_options_t *user_options, const option_
     case OPT_DYNAMIC_X:                 count = (uo->dynamic_x                 == true);                                                      break;
     case OPT_ENCODING_FROM:             count = ((uo->encoding_from != NULL) && (strcmp (uo->encoding_from, "utf-8") != 0)); *arg = uo->encoding_from;                         break;
     case OPT_ENCODING_TO:               count = ((uo->encoding_to   != NULL) && (strcmp (uo->encoding_to,   "utf-8") != 0)); *arg = uo->encoding_to;                           break;
+    case OPT_EXCLUDE_MASKS:             count = (uo->exclude_masks             != NULL);  *arg   = uo->exclude_masks;                         break;
     case OPT_FORCE:                     count = (uo->force                     == true);                                                      break;
     case OPT_RP_GEN_FUNC_MAX:           count = (uo->rp_gen_func_max           != RP_GEN_FUNC_MAX); *value = uo->rp_gen_func_max;             break;
     case OPT_RP_GEN_FUNC_MIN:           count = (uo->rp_gen_func_min           != RP_GEN_FUNC_MIN); *value = uo->rp_gen_func_min;             break;
