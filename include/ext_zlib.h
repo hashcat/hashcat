@@ -51,6 +51,7 @@ typedef struct hc_z_stream
 
 #define HC_Z_OK             0
 #define HC_Z_STREAM_END     1
+#define HC_Z_BUF_ERROR     (-5)
 #define HC_Z_VERSION_ERROR (-6)
 
 #define HC_Z_NO_FLUSH       0

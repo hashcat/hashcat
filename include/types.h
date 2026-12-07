@@ -1021,6 +1021,8 @@ typedef enum parser_rc
   PARSER_SEVEN_ZIP_METHOD_UNSUPPORTED = -54,
   PARSER_SEVEN_ZIP_TRUNCATED          = -55,
 
+  PARSER_FILE_DAMAGED         = -56,
+
   PARSER_HAVE_ERRNO           = -100,
   PARSER_UNKNOWN_ERROR        = -255
 

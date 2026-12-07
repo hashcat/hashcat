@@ -1456,6 +1456,32 @@ int kernel_rules_load (hashcat_ctx_t *hashcat_ctx, kernel_rule_t **out_buf, u32 
       kernel_rules_cnt++;
     }
 
+    // A compressed rule file that does not decode to its end would leave its later rules out, and
+    // its last one could be the fragment the decoder gave before it stopped.
+
+    if (hc_ferror (&fp) != 0)
+    {
+      event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", rp_file);
+
+      status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+      hc_fclose (&fp);
+
+      hcfree (kernel_rules_buf);
+
+      for (u32 j = 0; j < i; j++)
+      {
+        hcfree (all_kernel_rules_buf[j]);
+      }
+
+      hcfree (all_kernel_rules_cnt);
+      hcfree (all_kernel_rules_buf);
+
+      hcfree (rule_buf);
+
+      return -1;
+    }
+
     hc_fclose (&fp);
 
     all_kernel_rules_cnt[i] = kernel_rules_cnt;

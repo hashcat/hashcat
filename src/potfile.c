@@ -17,6 +17,7 @@
 #include "shared.h"
 #include "path.h"
 #include "potfile.h"
+#include "status_rc.h"
 
 static const char MASKED_PLAIN[] = "[notfound]";
 
@@ -914,6 +915,19 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
 
   if (prefix_ok == true) hcfree (prefix.bounds);
 
+  // What a compressed potfile gave before it stopped decoding can end in half a line, and that half
+  // would count as the password. The run stops instead, which also keeps it from cracking again what
+  // the rest of the file holds.
+
+  const bool damaged = (hc_ferror (&potfile_ctx->fp) != 0);
+
+  if (damaged == true)
+  {
+    event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", potfile_ctx->filename);
+
+    status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+  }
+
   potfile_read_close (hashcat_ctx);
 
   if (hashconfig->potfile_keep_all_hashes == true)
@@ -943,6 +957,8 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
   }
 
   hcfree (hash_buf.digest);
+
+  if (damaged == true) return -1;
 
   return 0;
 }

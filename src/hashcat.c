@@ -3030,10 +3030,12 @@ static void autodetect_hashmode_test (hashcat_ctx_t *hashcat_ctx, const u32 hits
 // hash-mode is offered. refused says the hash file looks like a wordlist. hash_hit counts the sampled
 // lines that any hash-mode parses, leaving out the partial hits of a mode that words pass for, and
 // wordlike_hit says whether there were any. word_name is the hash-mode the wordlist parses as.
+// damaged says the hash file stopped decoding inside the sample.
 
 typedef struct autodetect_probe
 {
   bool refused;
+  bool damaged;
 
   u32 hash_tried;
   u32 hash_hit;
@@ -3229,6 +3231,8 @@ static int autodetect_hashmodes (hashcat_ctx_t *hashcat_ctx, usage_sort_t *usage
 
       autodetect_hashmode_test (hashcat_ctx, hits_max, hit_map, &test);
 
+      if (test.damaged == true) probe->damaged = true;
+
       if (test.hit > 0)
       {
         usage_sort_buf[usage_sort_cnt].hash_mode     = hashconfig->hash_mode;
@@ -3354,6 +3358,23 @@ int hashcat_session_execute (hashcat_ctx_t *hashcat_ctx)
     memset (&probe, 0, sizeof (probe));
 
     int modes_cnt = autodetect_hashmodes (hashcat_ctx, usage_sort_buf, &probe);
+
+    // The sample stopped at the damage, so what it matched or did not match says nothing about the
+    // file, and --identify would list those modes as if it did.
+
+    if (probe.damaged == true)
+    {
+      for (int i = 0; i < modes_cnt; i++) hcfree (usage_sort_buf[i].hash_name);
+
+      event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", user_options_extra->hc_hash);
+
+      status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+      hcfree (probe.word_name);
+      hcfree (usage_sort_buf);
+
+      return -1;
+    }
 
     // a hash file refused as a wordlist offers none of the modes its odd lines matched
 

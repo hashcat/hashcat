@@ -87,6 +87,13 @@ int hc_feof (HCFILE *fp)
   return 1;
 }
 
+int hc_ferror (HCFILE *fp)
+{
+  (void) fp;
+
+  return 0;
+}
+
 size_t fgetl (HCFILE *fp, char *line_buf, const size_t line_sz)
 {
   (void) fp;

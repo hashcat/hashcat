@@ -3743,6 +3743,8 @@ void hashes_probe_file (hashcat_ctx_t *hashcat_ctx, const char *path, const u32 
 
   hashes_probe_buf_destroy (&buf);
 
+  probe->damaged = (hc_ferror (&fp) != 0);
+
   hc_fclose (&fp);
 }
 
@@ -4123,6 +4125,21 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
 
       EVENT_DATA (EVENT_HASHLIST_COUNT_LINES_POST, hashfile, strlen (hashfile));
 
+      // The count reads the whole file, so a compressed one that does not decode to its end shows
+      // here. The lines in front of the damage are not the hash file: a run on them would leave the
+      // rest out without a word, and --remove would write them back over the whole.
+
+      if (hc_ferror (&fp) != 0)
+      {
+        event_log_error (hashcat_ctx, "%s: The file could not be read to its end.", hashfile);
+
+        status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
+
+        hc_fclose (&fp);
+
+        return -1;
+      }
+
       hc_rewind (&fp);
 
       if (hashes_avail == 0)
@@ -4223,6 +4240,14 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
         else if (binary_count == PARSER_HAVE_ERRNO)
         {
           event_log_error (hashcat_ctx, "%s: %s", hashes->hashfile, strerror (errno));
+
+          return -1;
+        }
+        else if (binary_count == PARSER_FILE_DAMAGED)
+        {
+          event_log_error (hashcat_ctx, "%s: %s.", hashes->hashfile, strparser (binary_count));
+
+          status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
 
           return -1;
         }

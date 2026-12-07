@@ -124,11 +124,18 @@ bool initialize_keyboard_layout_mapping (const char *filename, keyboard_layout_m
     maps_cnt++;
   }
 
-  *keyboard_layout_mapping_cnt = maps_cnt;
+  // A compressed mapping file that does not decode to its end is refused rather than used in part,
+  // and a count of -1 tells the caller why.
+
+  const bool damaged = (hc_ferror (&fp) != 0);
+
+  *keyboard_layout_mapping_cnt = (damaged == true) ? -1 : maps_cnt;
 
   hc_fclose (&fp);
 
   hcfree (line_buf);
+
+  if (damaged == true) return false;
 
   // Nothing was read. The file exists and every line of it was passed over, which means it is not in
   // this format, and converting nothing while saying nothing is the worst thing to do about it.
