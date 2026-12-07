@@ -12437,6 +12437,26 @@ int backend_ctx_devices_init (hashcat_ctx_t *hashcat_ctx, const int comptime)
       }
       #endif
 
+      // Still nothing? A unified-memory device (every OpenCL CPU device, and integrated GPUs
+      // their runtime reports as unified) allocates out of system RAM, which the OS does meter:
+      // get_free_memory () counts every process, the same authority the Metal and Apple OpenCL
+      // paths above already trust. Without it an OpenCL CPU device gets the physical-size guess
+      // below, halved and then cut by the desktop estimate again, which refuses memory-heavy
+      // attacks on machines that actually have the room.
+
+      if ((updated_device_available_mem == false) && (device_param->device_host_unified_memory == 1))
+      {
+        u64 free_mem = 0;
+
+        if (get_free_memory (&free_mem) == true)
+        {
+          device_param->device_available_mem        = MIN (free_mem, device_param->device_global_mem);
+          device_param->device_available_mem_source = MEM_SOURCE_RUNTIME;
+
+          updated_device_available_mem = true;
+        }
+      }
+
       // if not found ... use old strategy
 
       if (updated_device_available_mem == false)
