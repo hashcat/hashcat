@@ -1810,9 +1810,17 @@ int hc_feof (HCFILE *fp)
     r = fp->gfp->z->gzeof (fp->gfp->fp);
 
     // zlib keeps its end of file flag clear after a data error, so a .gz that does not decode would
-    // never end for a loop that reads until it does. hc_ferror () reports the error.
+    // never end for a loop that reads until it does. A file cut short is Z_BUF_ERROR, and gzeof ()
+    // ends that one on its own.
 
-    if ((r == 0) && (hc_ferror (fp) != 0)) r = 1;
+    if (r == 0)
+    {
+      int errnum = HC_Z_OK;
+
+      fp->gfp->z->gzerror (fp->gfp->fp, &errnum);
+
+      if ((errnum != HC_Z_OK) && (errnum != HC_Z_BUF_ERROR)) r = 1;
+    }
   }
   else if (fp->xfp)
   {
@@ -1855,9 +1863,10 @@ void hc_fflush (HCFILE *fp)
 }
 
 // Whether a read, a write or a flush on this file has failed. A compressed file that stops decoding
-// is a failed read, and one cut short is not. A full disk usually shows only at the flush, because the
-// writes before it went into a buffer, and the error stays set until the file is closed. Returns 0 when
-// there was none.
+// is a failed read, and so is a .gz cut short. An .xz or .zst cut short is not, because xz_read () and
+// zstd_read () end it with the input and do not mark it failed. A full disk usually shows only at the
+// flush, because the writes before it went into a buffer, and the error stays set until the file is
+// closed. Returns 0 when there was none.
 
 int hc_ferror (HCFILE *fp)
 {
@@ -1875,11 +1884,7 @@ int hc_ferror (HCFILE *fp)
 
     fp->gfp->z->gzerror (fp->gfp->fp, &errnum);
 
-    // A file cut short is not an error here. zlib reports it as Z_BUF_ERROR, liblzma as
-    // LZMA_BUF_ERROR and libzstd not at all, and a reader takes what came before the cut. A write
-    // never sets Z_BUF_ERROR.
-
-    if ((errnum != HC_Z_OK) && (errnum != HC_Z_BUF_ERROR)) r = -1;
+    if (errnum != HC_Z_OK) r = -1;
   }
   else if (fp->xfp)
   {
