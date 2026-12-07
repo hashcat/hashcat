@@ -12,9 +12,12 @@
 #include M2S(INCLUDE_PATH/inc_platform.cl)
 #include M2S(INCLUDE_PATH/inc_common.cl)
 #include M2S(INCLUDE_PATH/inc_simd.cl)
+#include M2S(INCLUDE_PATH/inc_hash_md5.cl)
+#include M2S(INCLUDE_PATH/inc_hash_sha1.cl)
 #include M2S(INCLUDE_PATH/inc_hash_sha256.cl)
 #include M2S(INCLUDE_PATH/inc_hash_sha512.cl)
 #include M2S(INCLUDE_PATH/inc_hash_ripemd160.cl)
+#include M2S(INCLUDE_PATH/inc_pbkdf2.cl)
 #include M2S(INCLUDE_PATH/inc_bitcoin_address.cl)
 #include M2S(INCLUDE_PATH/inc_ecc_secp256k1.cl)
 #include M2S(INCLUDE_PATH/inc_bip39.cl)
@@ -234,7 +237,8 @@ DECLSPEC u32 bip39s_build_mnemonic (GLOBAL_AS const bip39s_skeleton_t *sk, GLOBA
 
 // PBKDF2-HMAC-SHA512 over the mnemonic as the password and "mnemonic" as the salt, 2048 rounds and
 // a single output block, which is the BIP39 seed. The ipad and opad states depend only on the
-// mnemonic, so they are computed once and every round starts from a copy.
+// mnemonic, so they are computed once, and every round after the first runs in one
+// pbkdf2_sha512_loop () call instead of a copy of the HMAC context, which was slower.
 
 DECLSPEC void bip39s_pbkdf2_seed (PRIVATE_AS const u8 *mnemonic_bytes, const u32 mnemonic_len, PRIVATE_AS u64 *seed)
 {
@@ -271,53 +275,19 @@ DECLSPEC void bip39s_pbkdf2_seed (PRIVATE_AS const u8 *mnemonic_bytes, const u32
   sha512_hmac_update (&ctx, salt_words, BIP39_SALT_PREFIX_LEN + 4);
   sha512_hmac_final (&ctx);
 
-  PRIVATE_AS u64 carry[8];
+  pbkdf2_sha512_state_t pbkdf2;
 
   for (u32 i = 0; i < 8; i++)
   {
-    carry[i] = ctx.opad.h[i];
-    seed[i]  = ctx.opad.h[i];
+    pbkdf2.ipad[i] = ctx_base.ipad.h[i];
+    pbkdf2.opad[i] = ctx_base.opad.h[i];
+    pbkdf2.dgst[i] = ctx.opad.h[i];
+    pbkdf2.out[i]  = ctx.opad.h[i];
   }
 
-  for (u32 round = 1; round < BIP39_PBKDF2_ROUNDS; round++)
-  {
-    u32 w0[4];
-    u32 w1[4];
-    u32 w2[4];
-    u32 w3[4];
-    u32 w4[4];
-    u32 w5[4];
-    u32 w6[4];
-    u32 w7[4];
+  pbkdf2_sha512_loop (&pbkdf2, 1, BIP39_PBKDF2_ROUNDS - 1);
 
-    PRIVATE_AS u32 carry_words[16];
-
-    bip39_u64_to_words_be (carry, 8, carry_words);
-
-    for (u32 i = 0; i < 4; i++)
-    {
-      w0[i] = carry_words[0 + i];
-      w1[i] = carry_words[4 + i];
-      w2[i] = carry_words[8 + i];
-      w3[i] = carry_words[12 + i];
-
-      w4[i] = 0;
-      w5[i] = 0;
-      w6[i] = 0;
-      w7[i] = 0;
-    }
-
-    sha512_hmac_ctx_t ctx_round = ctx_base;
-
-    sha512_hmac_update_128 (&ctx_round, w0, w1, w2, w3, w4, w5, w6, w7, 64);
-    sha512_hmac_final (&ctx_round);
-
-    for (u32 i = 0; i < 8; i++)
-    {
-      carry[i] = ctx_round.opad.h[i];
-      seed[i] ^= ctx_round.opad.h[i];
-    }
-  }
+  for (u32 i = 0; i < 8; i++) seed[i] = pbkdf2.out[i];
 }
 
 // Resolves one candidate into its word splits. A single placeholder takes the whole candidate as
