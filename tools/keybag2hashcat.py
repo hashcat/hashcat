@@ -29,7 +29,11 @@ class Keybag:
 
     def _read_header(self, file_obj):
         while True:
-            tag = file_obj.read(4).decode('ascii')
+            tag_raw = file_obj.read(4)
+            if len(tag_raw) < 4:
+                logger.error('Unexpected end of file while reading keybag header, exiting.')
+                sys.exit(1)
+            tag = tag_raw.decode('ascii')
             if tag == 'DATA': # DATA
                 self.size = int.from_bytes(file_obj.read(4), byteorder='big')
             else:
@@ -61,7 +65,10 @@ class Keybag:
         for x in range(0, 10):
             stop = False
             while stop != True:
-                tag = file_obj.read(4).decode('ascii')
+                tag_raw = file_obj.read(4)
+                if len(tag_raw) < 4:
+                    break
+                tag = tag_raw.decode('ascii')
                 length = int.from_bytes(file_obj.read(4), byteorder='big')
                 data = file_obj.read(length)
                 # new class key
