@@ -12,6 +12,7 @@ import argparse
 from urllib.parse import unquote
 from binascii import hexlify
 import re
+import sys
 import base64
 
 ks_re = '.+phrase/(.*?)/pass2key=(.*?):cipher=(.*?):rounds=(.*?):salt=(.*?),(.*?),(.*?)\\)'
@@ -29,7 +30,7 @@ def parse_keysafe(file):
         with open(file, 'r') as data:
             lines = data.readlines()
     except (OSError, IOError):
-        sys.exit('[-] Cannot read from file ' + data)
+        sys.exit('[-] Cannot read from file ' + file)
 
     for line in lines:
         if 'encryption.keySafe' in line:
