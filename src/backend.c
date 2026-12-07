@@ -7530,7 +7530,15 @@ int backend_ctx_init (hashcat_ctx_t *hashcat_ctx)
   // Sized for the worst case, every device needing its own four kernels, so a claim never has to
   // grow the table while another thread is walking it.
 
-  backend_ctx->kernel_builds     = (kernel_build_t *) hccalloc (DEVICES_MAX * KERNEL_BUILDS_PER_DEVICE, sizeof (kernel_build_t));
+  backend_ctx->kernel_builds = (kernel_build_t *) hccalloc (DEVICES_MAX * KERNEL_BUILDS_PER_DEVICE, sizeof (kernel_build_t));
+
+  if (backend_ctx->kernel_builds == NULL)
+  {
+    event_log_error (hashcat_ctx, "Cannot allocate memory for the kernel build table.");
+
+    return -1;
+  }
+
   backend_ctx->kernel_builds_cnt = 0;
 
   hc_thread_mutex_init (backend_ctx->mux_kernel_build);
@@ -7549,6 +7557,17 @@ int backend_ctx_init (hashcat_ctx_t *hashcat_ctx)
   if (user_options->identify  == true) return 0;
 
   hc_device_param_t *devices_param = (hc_device_param_t *) hccalloc (DEVICES_MAX, sizeof (hc_device_param_t));
+
+  if (devices_param == NULL)
+  {
+    event_log_error (hashcat_ctx, "Cannot allocate memory for the device parameter table.");
+
+    hcfree (backend_ctx->kernel_builds);
+
+    backend_ctx->kernel_builds = NULL;
+
+    return -1;
+  }
 
   backend_ctx->devices_param = devices_param;
 
