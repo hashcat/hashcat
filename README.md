@@ -77,3 +77,7 @@ Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the code style
 [SECURITY.md](SECURITY.md) has how to report a vulnerability, and what counts as one.
 
 ### Happy Cracking!
+
+## Related MCP resources
+
+- [FIRST EPSS Exploit Prediction MCP](https://mcpstamp.com/free-servers/first-epss-exploit-prediction-mcp/) lets security teams query live CVE exploitation probability scores without an API key.
