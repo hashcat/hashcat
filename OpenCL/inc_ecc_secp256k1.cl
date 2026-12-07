@@ -590,8 +590,163 @@ DECLSPEC void mod_512 (PRIVATE_AS u32 *n)
   n[15] = a[15];
 }
 
+#if defined IS_NV && HAS_ADDC == 1 && CUDA_ARCH >= 200
+
+// One row of the schoolbook product, t[i..i+8] += a * b[i], with the carries kept in the carry flag
+// instead of recovered by compares. A carry chain has to stay inside one asm statement, because the
+// compiler is free to clobber the flag between two of them. t[i+8] is zero when the row starts, and
+// the last madc.hi cannot carry out, since after row i the sum is below 2^(32 * (i + 9)).
+
+#define SECP256K1_MUL_ROW(i)                                                                          \
+  asm volatile                                                                                        \
+  (                                                                                                   \
+    "mad.lo.cc.u32   %0,  %9, %17, %0;"                                                               \
+    "madc.lo.cc.u32  %1, %10, %17, %1;"                                                               \
+    "madc.lo.cc.u32  %2, %11, %17, %2;"                                                               \
+    "madc.lo.cc.u32  %3, %12, %17, %3;"                                                               \
+    "madc.lo.cc.u32  %4, %13, %17, %4;"                                                               \
+    "madc.lo.cc.u32  %5, %14, %17, %5;"                                                               \
+    "madc.lo.cc.u32  %6, %15, %17, %6;"                                                               \
+    "madc.lo.cc.u32  %7, %16, %17, %7;"                                                               \
+    "addc.u32        %8,   0,   0;"                                                                   \
+    "mad.hi.cc.u32   %1,  %9, %17, %1;"                                                               \
+    "madc.hi.cc.u32  %2, %10, %17, %2;"                                                               \
+    "madc.hi.cc.u32  %3, %11, %17, %3;"                                                               \
+    "madc.hi.cc.u32  %4, %12, %17, %4;"                                                               \
+    "madc.hi.cc.u32  %5, %13, %17, %5;"                                                               \
+    "madc.hi.cc.u32  %6, %14, %17, %6;"                                                               \
+    "madc.hi.cc.u32  %7, %15, %17, %7;"                                                               \
+    "madc.hi.u32     %8, %16, %17, %8;"                                                               \
+    : "+r"(t[(i) + 0]), "+r"(t[(i) + 1]), "+r"(t[(i) + 2]), "+r"(t[(i) + 3]), "+r"(t[(i) + 4]),      \
+      "+r"(t[(i) + 5]), "+r"(t[(i) + 6]), "+r"(t[(i) + 7]), "+r"(t[(i) + 8])                          \
+    :  "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(a[4]), "r"(a[5]), "r"(a[6]), "r"(a[7]),       \
+       "r"(b[i])                                                                                      \
+  );
+
+#endif
+
 DECLSPEC void mul_mod (PRIVATE_AS u32 *r, PRIVATE_AS const u32 *a, PRIVATE_AS const u32 *b) // TODO get rid of u64 ?
 {
+  #if defined IS_NV && HAS_ADDC == 1 && CUDA_ARCH >= 200
+
+  u32 t[16] = { 0 };
+
+  SECP256K1_MUL_ROW (0)
+  SECP256K1_MUL_ROW (1)
+  SECP256K1_MUL_ROW (2)
+  SECP256K1_MUL_ROW (3)
+  SECP256K1_MUL_ROW (4)
+  SECP256K1_MUL_ROW (5)
+  SECP256K1_MUL_ROW (6)
+  SECP256K1_MUL_ROW (7)
+
+  // 2^256 = 2^32 + 977 (mod p), so t = lo + 2^256 * hi folds to lo + hi * 977 + (hi << 32). That is
+  // below 2^289, which leaves a top of at most 33 bits in t8 and t9.
+
+  const u32 k = 0x3d1;
+
+  u32 t8 = 0;
+  u32 t9 = 0;
+
+  asm volatile
+  (
+    "mad.lo.cc.u32   %0, %10, %18, %0;"
+    "madc.lo.cc.u32  %1, %11, %18, %1;"
+    "madc.lo.cc.u32  %2, %12, %18, %2;"
+    "madc.lo.cc.u32  %3, %13, %18, %3;"
+    "madc.lo.cc.u32  %4, %14, %18, %4;"
+    "madc.lo.cc.u32  %5, %15, %18, %5;"
+    "madc.lo.cc.u32  %6, %16, %18, %6;"
+    "madc.lo.cc.u32  %7, %17, %18, %7;"
+    "addc.u32        %8,   0,   0;"
+    "mad.hi.cc.u32   %1, %10, %18, %1;"
+    "madc.hi.cc.u32  %2, %11, %18, %2;"
+    "madc.hi.cc.u32  %3, %12, %18, %3;"
+    "madc.hi.cc.u32  %4, %13, %18, %4;"
+    "madc.hi.cc.u32  %5, %14, %18, %5;"
+    "madc.hi.cc.u32  %6, %15, %18, %6;"
+    "madc.hi.cc.u32  %7, %16, %18, %7;"
+    "madc.hi.u32     %8, %17, %18, %8;"
+    "add.cc.u32      %1,  %1, %10;"
+    "addc.cc.u32     %2,  %2, %11;"
+    "addc.cc.u32     %3,  %3, %12;"
+    "addc.cc.u32     %4,  %4, %13;"
+    "addc.cc.u32     %5,  %5, %14;"
+    "addc.cc.u32     %6,  %6, %15;"
+    "addc.cc.u32     %7,  %7, %16;"
+    "addc.cc.u32     %8,  %8, %17;"
+    "addc.u32        %9,   0,   0;"
+    : "+r"(t[0]), "+r"(t[1]), "+r"(t[2]), "+r"(t[3]), "+r"(t[4]), "+r"(t[5]), "+r"(t[6]), "+r"(t[7]),
+      "+r"(t8), "+r"(t9)
+    :  "r"(t[8]), "r"(t[9]), "r"(t[10]), "r"(t[11]), "r"(t[12]), "r"(t[13]), "r"(t[14]), "r"(t[15]),
+       "r"(k)
+  );
+
+  // The same fold once more for the top, whose product with 2^32 + 977 has three limbs. The sum can
+  // still pass 2^256, but then by less than 2^66, so adding 2^32 + 977 for the carry ends below p.
+
+  const u64 lo  = (u64) t8 * k;
+  const u64 mid = (lo >> 32) + t8 + ((u64) t9 * k);
+
+  const u32 v0 = (u32) lo;
+  const u32 v1 = (u32) mid;
+  const u32 v2 = (u32) (mid >> 32) + t9;
+
+  u32 c = 0;
+
+  asm volatile
+  (
+    "add.cc.u32      %0,  %0,  %9;"
+    "addc.cc.u32     %1,  %1, %10;"
+    "addc.cc.u32     %2,  %2, %11;"
+    "addc.cc.u32     %3,  %3,   0;"
+    "addc.cc.u32     %4,  %4,   0;"
+    "addc.cc.u32     %5,  %5,   0;"
+    "addc.cc.u32     %6,  %6,   0;"
+    "addc.cc.u32     %7,  %7,   0;"
+    "addc.u32        %8,   0,   0;"
+    "mad.lo.cc.u32   %0,  %8, %12, %0;"
+    "addc.cc.u32     %1,  %1,  %8;"
+    "addc.cc.u32     %2,  %2,   0;"
+    "addc.cc.u32     %3,  %3,   0;"
+    "addc.cc.u32     %4,  %4,   0;"
+    "addc.cc.u32     %5,  %5,   0;"
+    "addc.cc.u32     %6,  %6,   0;"
+    "addc.u32        %7,  %7,   0;"
+    : "+r"(t[0]), "+r"(t[1]), "+r"(t[2]), "+r"(t[3]), "+r"(t[4]), "+r"(t[5]), "+r"(t[6]), "+r"(t[7]),
+      "+r"(c)
+    :  "r"(v0), "r"(v1), "r"(v2), "r"(k)
+  );
+
+  // Now t < 2^256, and t >= p exactly when t + 2^32 + 977 carries out, in which case the low 256 bits
+  // of that sum are t - p.
+
+  u32 u[8];
+
+  for (u32 i = 0; i < 8; i++) u[i] = t[i];
+
+  u32 ge = 0;
+
+  asm volatile
+  (
+    "add.cc.u32      %0,  %0,  %9;"
+    "addc.cc.u32     %1,  %1,   1;"
+    "addc.cc.u32     %2,  %2,   0;"
+    "addc.cc.u32     %3,  %3,   0;"
+    "addc.cc.u32     %4,  %4,   0;"
+    "addc.cc.u32     %5,  %5,   0;"
+    "addc.cc.u32     %6,  %6,   0;"
+    "addc.cc.u32     %7,  %7,   0;"
+    "addc.u32        %8,   0,   0;"
+    : "+r"(u[0]), "+r"(u[1]), "+r"(u[2]), "+r"(u[3]), "+r"(u[4]), "+r"(u[5]), "+r"(u[6]), "+r"(u[7]),
+      "+r"(ge)
+    :  "r"(k)
+  );
+
+  for (u32 i = 0; i < 8; i++) r[i] = (ge == 1) ? u[i] : t[i];
+
+  #else
+
   u32 t[16] = { 0 }; // we need up to double the space (2 * 8)
 
   /*
@@ -741,6 +896,8 @@ DECLSPEC void mul_mod (PRIVATE_AS u32 *r, PRIVATE_AS const u32 *a, PRIVATE_AS co
       break;
     }
   }
+
+  #endif
 }
 
 DECLSPEC void sqrt_mod (PRIVATE_AS u32 *r)
