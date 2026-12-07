@@ -84,6 +84,22 @@ static int check_running_process (hashcat_ctx_t *hashcat_ctx)
 
       const ssize_t pidexe_len = readlink (pidbin, pidexe, HCBUFSIZ_TINY - 1);
 
+      // A process that was there for hc_path_exist () can still be gone here: it exited in
+      // between, or its /proc entry does not resolve for this user. Either way it is not an
+      // instance of this binary to refuse the run for, and a -1 used as an index writes
+      // before the buffer.
+
+      if (pidexe_len == -1)
+      {
+        hcfree (pidexe);
+
+        hcfree (pd);
+
+        hcfree (pidbin);
+
+        return 0;
+      }
+
       pidexe[pidexe_len] = 0;
 
       // self info
@@ -91,6 +107,19 @@ static int check_running_process (hashcat_ctx_t *hashcat_ctx)
       char *selfexe = (char *) hcmalloc (HCBUFSIZ_TINY);
 
       const ssize_t selfexe_len = readlink ("/proc/self/exe", selfexe, HCBUFSIZ_TINY - 1);
+
+      if (selfexe_len == -1)
+      {
+        hcfree (selfexe);
+
+        hcfree (pidexe);
+
+        hcfree (pd);
+
+        hcfree (pidbin);
+
+        return 0;
+      }
 
       selfexe[selfexe_len] = 0;
 
