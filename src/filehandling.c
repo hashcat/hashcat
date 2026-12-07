@@ -412,7 +412,15 @@ static size_t zstd_read (zstdfile_t *zfp, u8 *out, const size_t out_len)
 
     const size_t rc = z->ZSTD_decompressStream (zfp->zds, &outbuf, &zfp->in);
 
-    if (z->ZSTD_isError (rc)) break;
+    // A damaged stream errors where a whole one ends. End the output the same way, or a caller
+    // waiting on hc_feof () reads the error back as a short read and asks again forever.
+
+    if (z->ZSTD_isError (rc))
+    {
+      zfp->eof_out = true;
+
+      break;
+    }
 
     // Zero is libzstd saying a frame ended exactly here and nothing of it is still owed. What
     // follows is the first byte of the next frame, and a reader handed that offset decodes from it
@@ -498,7 +506,14 @@ static size_t xz_read (xzfile_t *xfp, u8 *out, const size_t out_len)
       continue;
     }
 
-    if (rc != HC_LZMA_OK) break;
+    if (rc != HC_LZMA_OK)
+    {
+      // Same as above: an error is the end of what the file holds.
+
+      xfp->eof_out = true;
+
+      break;
+    }
   }
 
   const size_t produced = out_len - xfp->strm.avail_out;
@@ -1770,6 +1785,17 @@ int hc_feof (HCFILE *fp)
   else if (fp->gfp)
   {
     r = fp->gfp->z->gzeof (fp->gfp->fp);
+
+    // gzeof () answers at a clean end only. A damaged member errors every read without ever
+    // setting it, and a loader waiting on feof spins on that file forever.
+
+    if (r != 0) return r;
+
+    int errnum = HC_Z_OK;
+
+    fp->gfp->z->gzerror (fp->gfp->fp, &errnum);
+
+    if (errnum != HC_Z_OK) r = 1;
   }
   else if (fp->xfp)
   {
