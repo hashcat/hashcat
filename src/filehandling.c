@@ -123,8 +123,9 @@ struct xzfile
   bool  eof_in;
   bool  eof_out;
 
-  // Set where the stream stops decoding. hc_feof () ends the file there and hc_ferror () reports
-  // it, which is what tells a damaged file from one that ended.
+  // Set where the stream stops decoding, or where the file ends before the stream does. hc_feof ()
+  // ends the file there and hc_ferror () reports it, which is what tells a damaged file from one that
+  // ended.
 
   bool  failed;
 
@@ -359,9 +360,14 @@ struct zstdfile
   bool  eof_in;
   bool  eof_out;
 
-  // A stream that does not decode, as in the xz reader.
+  // Set where the stream stops decoding, or where the file ends inside a frame, as in the xz reader.
 
   bool  failed;
+
+  // Whether the last ZSTD_decompressStream () answered non-zero, which is a frame not finished yet.
+  // The input running out there is a file cut short.
+
+  bool  in_frame;
 
   u64   out_pos;
 
@@ -415,10 +421,14 @@ static size_t zstd_read (zstdfile_t *zfp, u8 *out, const size_t out_len)
     }
 
     // Nothing buffered and nothing left in the file is the end of it. Several .zst frames written
-    // one after another are one file, and libzstd walks from one into the next on its own.
+    // one after another are one file, and libzstd walks from one into the next on its own. A frame
+    // still open there is a file cut short, which is a failed read as much as one that does not
+    // decode.
 
     if ((zfp->in.pos == zfp->in.size) && (zfp->eof_in == true))
     {
+      if (zfp->in_frame == true) zfp->failed = true;
+
       zfp->eof_out = true;
 
       break;
@@ -436,6 +446,8 @@ static size_t zstd_read (zstdfile_t *zfp, u8 *out, const size_t out_len)
 
       break;
     }
+
+    zfp->in_frame = (rc != 0);
 
     // Zero is libzstd saying a frame ended exactly here and nothing of it is still owed. What
     // follows is the first byte of the next frame, and a reader handed that offset decodes from it
@@ -521,10 +533,8 @@ static size_t xz_read (xzfile_t *xfp, u8 *out, const size_t out_len)
       continue;
     }
 
-    // No progress at the end of the input is a file cut short, which ends with the input as it always
-    // has. Any other error is a stream that does not decode, as in zstd_read ().
-
-    if ((rc == HC_LZMA_BUF_ERROR) && (xfp->eof_in == true)) break;
+    // Anything but HC_LZMA_OK here is a failed read: a stream that does not decode, as in zstd_read (),
+    // or a file cut short, which is HC_LZMA_BUF_ERROR once the input has run out.
 
     if (rc != HC_LZMA_OK)
     {
@@ -1351,10 +1361,11 @@ void hc_rewind (HCFILE *fp)
     zfp->in.pos  = 0;
     zfp->in_base = 0;
 
-    zfp->eof_in  = false;
-    zfp->eof_out = false;
-    zfp->failed  = false;
-    zfp->out_pos = 0;
+    zfp->eof_in   = false;
+    zfp->eof_out  = false;
+    zfp->failed   = false;
+    zfp->in_frame = false;
+    zfp->out_pos  = 0;
 
     zfp->z->ZSTD_initDStream (zfp->zds);
   }
@@ -1469,10 +1480,11 @@ bool hc_frame_restart (HCFILE *fp, const u64 comp_off, const u64 uncomp_off)
   zfp->in.pos  = 0;
   zfp->in_base = comp_off;
 
-  zfp->eof_in  = false;
-  zfp->eof_out = false;
-  zfp->failed  = false;
-  zfp->out_pos = uncomp_off;
+  zfp->eof_in   = false;
+  zfp->eof_out  = false;
+  zfp->failed   = false;
+  zfp->in_frame = false;
+  zfp->out_pos  = uncomp_off;
 
   if (zfp->z->ZSTD_isError (zfp->z->ZSTD_initDStream (zfp->zds))) return false;
 
@@ -1826,9 +1838,10 @@ int hc_feof (HCFILE *fp)
   {
     const xzfile_t *xfp = fp->xfp;
 
-    if (xfp->eof_out == true) return 1;
+    // The input running out is not the end of the file. liblzma can still owe output for what it has
+    // read, and an .xz cut short shows as one only when xz_read () asks it for more.
 
-    r = ((xfp->eof_in == true) && (xfp->strm.avail_in == 0));
+    r = (xfp->eof_out == true);
   }
   else if (fp->zfp)
   {
@@ -1863,10 +1876,9 @@ void hc_fflush (HCFILE *fp)
 }
 
 // Whether a read, a write or a flush on this file has failed. A compressed file that stops decoding
-// is a failed read, and so is a .gz cut short. An .xz or .zst cut short is not, because xz_read () and
-// zstd_read () end it with the input and do not mark it failed. A full disk usually shows only at the
-// flush, because the writes before it went into a buffer, and the error stays set until the file is
-// closed. Returns 0 when there was none.
+// is a failed read, and so is one that ends inside a gzip member, an xz stream or a zstd frame. A full
+// disk usually shows only at the flush, because the writes before it went into a buffer, and the error
+// stays set until the file is closed. Returns 0 when there was none.
 
 int hc_ferror (HCFILE *fp)
 {
