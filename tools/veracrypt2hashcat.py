@@ -35,6 +35,16 @@ def validate_offset(offset):
     return offset
 
 
+def validate_pim(pim):
+    try:
+        pim = int(pim)
+    except ValueError as e:
+        raise ArgumentTypeError("value is not a number") from e
+    if pim < 0:
+        raise ArgumentTypeError("value cannot be less than zero")
+    return pim
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description="veracrypt2hashcat extraction tool")
     parser.add_argument(
@@ -43,6 +53,12 @@ if __name__ == "__main__":
         type=validate_offset,
         required=False,
         help="select between bootable, hidden, bootable+hidden or custom one (default: 0)",
+    )
+    parser.add_argument(
+        "--pim",
+        type=validate_pim,
+        required=False,
+        help="PIM the volume was created with, appended for -m 29400 (Argon2id) only",
     )
     parser.add_argument("path", type=str, help="path to VeraCrypt container")
 
@@ -60,6 +76,10 @@ if __name__ == "__main__":
         salt, data = header[:SALT_LENGTH], header[SALT_LENGTH:]
 
         hash = SIGNATURE + salt.hex() + "$" + data.hex()
+
+        if args.pim is not None:
+            hash += "$" + str(args.pim)
+
         print(hash)
     except IOError as e:
         parser.error(e.strerror.lower())
