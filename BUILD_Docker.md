@@ -45,6 +45,8 @@ A ref older than v8.0.0 is refused rather than built. This file passes `CC_WIN=c
 
 `SOURCE_DATE_EPOCH` pins the build time that goes into the binaries, which is otherwise the moment of the build. Rebuilding a release to the same bytes therefore means passing the commit time of its tag, `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v8.1.0)`. A beta has no use for it.
 
+Passing it also packs a module options cache, so that a first start does not have to collect the options of every hash-mode. It goes into the 7z alone. A zip entry carries the exact time only in an extra field that the extractors Windows provides ignore, which leaves the unpacked modules with times no cache can match.
+
 ### Output ###
 
 Using the default settings, the resulting output packages will be located in: `/root/xy/hashcat-<version>.7z` and `/root/xy/hashcat-<version>.zip`,

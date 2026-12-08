@@ -2280,9 +2280,28 @@ int main (int argc, char **argv)
   }
 
   // the options the modules add are collected first, so that the command line below can use them. The
-  // two options that control how they are collected are read ahead of the parse.
+  // options that control how they are collected are read ahead of the parse, and so is --version.
 
   user_options_prescan (hashcat_ctx, argc, argv);
+
+  // Collecting the options opens every module, which is seconds of work on a cold start. --version
+  // answers with a constant that no module contributes to, so it answers here and the modules are left
+  // alone. The prescan sets this only for a command line it understands from end to end, so a line
+  // that is wrong in any way still reaches the parse and still gets the parse's error. The version
+  // print further down is what answers then.
+
+  if (hashcat_ctx->user_options->version == true)
+  {
+    printf ("%s\n", VERSION_TAG);
+
+    user_options_destroy (hashcat_ctx);
+
+    hashcat_destroy (hashcat_ctx);
+
+    hcfree (hashcat_ctx);
+
+    return 0;
+  }
 
   if (module_options_init (hashcat_ctx, install_folder, shared_folder, VERSION_TAG, COMPTIME) == -1)
   {

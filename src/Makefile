@@ -1801,10 +1801,17 @@ distclean: clean
 
 ifneq (,$(filter LINUX,$(PLATFORMS)))
 
-# hashcat.exe can only write its module option cache where it runs. Under wine that is here, and
-# otherwise it writes the file on its first start.
-
-WIN_MODULE_CACHE        := if command -v wine > /dev/null 2>&1; then wine ./hashcat.exe --module-cache-rebuild || true; else echo "wine is not installed, so hashcat.exe writes its module option cache on its first start"; fi
+# hashcat.exe does not run here, so it cannot write the module option cache its own package needs. The
+# rows every module registers are the same whatever the module was built for, so tools/package_bin.sh
+# builds the cache with the native binary and rewrites it for each kind of module file the archive
+# carries.
+#
+# That rests on both halves of the archive coming from one build. Nothing loads a Windows module during
+# a build any more, so nothing can check it: a tree whose .dll files are older than its .so files would
+# be packed with a cache describing the options the newer sources register. Comparing the two halves'
+# times cannot stand in for it either, because one parallel build writes them in no particular order and
+# half of them would come out older than their own counterpart. On Linux the binaries target builds
+# both halves in one run, which is how a release is made.
 
 ifeq ($(UNAME),Darwin)
 .PHONY: binaries
@@ -1815,7 +1822,6 @@ host_win:   hashcat.exe
 
 .PHONY: win
 win:   host_win   modules_win   bridges_win   feeds_win
-	@$(WIN_MODULE_CACHE)
 else
 .PHONY: binaries
 binaries: linux win
@@ -1827,7 +1833,6 @@ host_win:   hashcat.exe
 .PHONY: linux win
 linux: host_linux modules_linux bridges_linux feeds_linux
 win:   host_win   modules_win   bridges_win   feeds_win
-	@$(WIN_MODULE_CACHE)
 endif
 
 hashcat.bin: src/main.c $(CORE_LINUX) obj/arrangement

@@ -225,10 +225,14 @@ void user_options_destroy (hashcat_ctx_t *hashcat_ctx)
 }
 
 // The module options are collected before the command line is parsed, because the parse needs them.
-// Three core options control how they are collected: --cache-path and --profile-dir decide where their
-// cache file is, and --module-cache-rebuild has it built again. Those three are read here first, the
-// way getopt reads a long option, an unambiguous start of its name included, and the parse reads them
-// again later.
+// Four core options control how they are collected: --cache-path, --profile-dir and --plugins-dir
+// decide where to look and where the cache file is, and --module-cache-rebuild has it built again.
+// Those four are read here first, the way getopt reads a long option, an unambiguous start of its name
+// included, and the parse reads them again later.
+//
+// --version is read here as well, for the opposite reason: it answers with a string the build already
+// holds, so the collecting can be skipped rather than steered. prescan_version_requested () below says
+// when that is safe.
 
 static const char *const PRESCAN_CORE_NAMES[] =
 {
@@ -264,9 +268,35 @@ static bool prescan_match (const char *typed, const size_t typed_len, const char
   return true;
 }
 
+// Whether the command line asks for the version and asks nothing else.
+//
+// Asking nothing else is the point of it. A value that getopt would hand to another option must not be
+// read as an option here, and whether a line is well formed, whether two actions contradict each other
+// and whether an option is allowed beside another are all the parse's to answer, with the whole option
+// table in front of it. None of that can be decided before the modules have been asked, so the fast
+// answer is given only for the line somebody types when they want the version and nothing more. Every
+// other line reaches the parse exactly as it did before, and gets the parse's answer.
+
+static bool prescan_version_requested (int argc, char **argv)
+{
+  if (argc < 2) return false;
+
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp (argv[i], "--version") == 0) continue;
+    if (strcmp (argv[i], "-V") == 0) continue;
+
+    return false;
+  }
+
+  return true;
+}
+
 void user_options_prescan (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
 {
   user_options_t *user_options = hashcat_ctx->user_options;
+
+  if (prescan_version_requested (argc, argv) == true) user_options->version = true;
 
   for (int i = 1; i < argc; i++)
   {

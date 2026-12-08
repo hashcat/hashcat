@@ -19,6 +19,8 @@
 #include "user_options_table.h"
 #include "path.h"
 #include "status_rc.h"
+#include "terminal.h"
+#include "timer.h"
 
 #include <inttypes.h>
 
@@ -577,6 +579,33 @@ static bool module_cache_disabled (void)
   return disabled;
 }
 
+// How long the modules may be scanned before the run says what it is doing, the same interval the
+// wordlist lookup uses for the same purpose.
+
+#define MODULE_OPTIONS_SAY_MS 2000.0
+
+// A cold start opens every module, which is seconds of work before the first line of output, and a run
+// with nothing on screen looks like a run that has stopped. Said once, and only where stderr is a
+// terminal, which keeps it away from anything reading this run's output through a pipe or a file.
+//
+// Written straight to stderr rather than through the event log, because the command line has not been
+// parsed when this runs. --quiet is therefore not known yet, and neither is --stdout, whose candidates
+// own stdout and must not have a diagnostic written among them.
+//
+// It says what is happening rather than what will happen, because a scan does not always end in a
+// cache that the next start can read. HASHCAT_MODULE_CACHE_DISABLE, a module that could not be loaded,
+// a cache directory that cannot be written, and a caller that names no build all leave the next start
+// to scan again.
+
+static bool module_options_say_slow (const hc_timer_t timer, const u32 modes_cnt)
+{
+  if (hc_timer_get (timer) < MODULE_OPTIONS_SAY_MS) return false;
+
+  fprintf (stderr, "Collecting the options of %u hash-modes.\n", modes_cnt);
+
+  return true;
+}
+
 int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder, const char *shared_folder, const char *version, const int comptime)
 {
   user_options_t *user_options = hashcat_ctx->user_options;
@@ -602,6 +631,14 @@ int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder,
 
     module_options_destroy (hashcat_ctx);
   }
+
+  // Started here rather than beside the scan below, because the wait this explains also covers listing
+  // the directory, asking every module file for its size and time, and reading a cache that turns out
+  // not to match. On a cold disk that is the larger part of it.
+
+  hc_timer_t timer;
+
+  hc_timer_set (&timer);
 
   module_options_t *module_options = (module_options_t *) hccalloc (1, sizeof (module_options_t));
 
@@ -720,8 +757,14 @@ int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder,
 
     module_ctx_t *module_ctx = (module_ctx_t *) hcmalloc (MODULE_CTX_SCRATCH_SIZE);
 
+    const bool say = is_stderr_terminal ();
+
+    bool said = false;
+
     for (u32 i = 0; i < modes_cnt; i++)
     {
+      if ((say == true) && (said == false)) said = module_options_say_slow (timer, modes_cnt);
+
       module_filename (&folder_config, (int) modes[i], module_file, HCBUFSIZ_TINY);
 
       if (module_options_collect (hashcat_ctx, module_options, module_ctx, module_file, modes[i], writer, &ids[i]) == true) continue;
