@@ -12,10 +12,11 @@
 # file, its size, the time it carries, and the platform named in the build line. Those are rewritten
 # here and the rows are copied across untouched.
 #
-# The times are the reason this is possible at all. A release package gives every file the same
-# modification time, SOURCE_DATE_EPOCH, so what a module will look like on the machine that unpacks it
-# is known while the package is being built. Windows counts that time in 100 nanosecond ticks from
-# 1601 and the unix platforms count seconds from 1970, which is the one conversion below.
+# The times are the reason this is possible at all. A package gives every file the same modification
+# time, which is SOURCE_DATE_EPOCH when the build names one and the moment of packing otherwise, so
+# what a module will look like on the machine that unpacks it is known while the package is being
+# built. Windows counts that time in 100 nanosecond ticks from 1601 and the unix platforms count
+# seconds from 1970, which is the one conversion below.
 
 import argparse
 import os
@@ -113,7 +114,7 @@ def main() -> None:
   parser.add_argument("--suffix", required=True, help="the module file suffix of the target, dll or so")
   parser.add_argument("--os", dest="target_os", default=None, help="the target's name in the build line, windows or linux. Left out, the one the source names is kept, which is what the target of the same kind as the source wants")
   parser.add_argument("--cpu", dest="target_cpu", default=None, help="the target's cpu in the build line, x86_64 or arm64. Left out, the one the source names is kept, which is what a package holding one architecture wants")
-  parser.add_argument("--epoch", type=int, required=True, help="the time every packaged file carries, SOURCE_DATE_EPOCH")
+  parser.add_argument("--epoch", type=int, required=True, help="the time every packaged file carries, which the caller is about to stamp on them")
   parser.add_argument("--out", required=True, help="the cache to write")
 
   args = parser.parse_args()

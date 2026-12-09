@@ -258,8 +258,10 @@ chmod 755 $OUT/tools/*hashcat.py
 #
 # The rows come from the cache the native binary writes, and the rest is worked out from the files here
 # together with the time the touch below is about to give them. That time is the only reason this can be
-# written before anybody unpacks the archive. A build that names no SOURCE_DATE_EPOCH leaves times
-# nobody can predict, so it ships no cache and behaves the way every build did before.
+# written before anybody unpacks the archive, so what the cache needs is a time this script knows rather
+# than a reproducible build. SOURCE_DATE_EPOCH is that time when the caller names one, and the moment of
+# packing serves as well when nobody does, because the touch below puts whichever it is on every file in
+# the archive. A build that names no epoch is as unreproducible as it ever was, and it carries a cache.
 #
 # The cache is written here, immediately before it is read, rather than taken from wherever the tree
 # happens to have one. A cache older than the modules beside it describes options those modules no
@@ -285,33 +287,31 @@ packed_caches=0
 
 source_cache=$IN/cache/module_options.so.cache
 
-if [ -n "$SOURCE_DATE_EPOCH" ]; then
+pack_epoch=${SOURCE_DATE_EPOCH:-$(date +%s)}
 
-  # Taken out of the way first, so that a cache an earlier build left here cannot become the source for
-  # this one if the rebuild below fails. Only here, because a run that packs no cache has no business
-  # removing a developer's.
-  #
-  # Naming the cache path keeps the cache in the tree rather than under the user's home, and it is also
-  # what switches hashcat's own mkdir off, so the directory has to exist first. A release tree has none:
-  # it is not in the repository and make clean removes it.
-  #
-  # Neither of these may end the packaging. A cache this machine cannot write is not a reason to refuse
-  # to pack a release, which is what the paragraph above says, so the test below decides on the file
-  # rather than on how it came not to be there.
+# Taken out of the way first, so that a cache an earlier build left here cannot become the source for
+# this one if the rebuild below fails. The rebuild writes it again, and a tree this leaves without one
+# writes its own on the next start, as a tree that never had one does.
+#
+# Naming the cache path keeps the cache in the tree rather than under the user's home, and it is also
+# what switches hashcat's own mkdir off, so the directory has to exist first. A release tree has none:
+# it is not in the repository and make clean removes it.
+#
+# Neither of these may end the packaging. A cache this machine cannot write is not a reason to refuse
+# to pack a release, which is what the paragraph above says, so the test below decides on the file
+# rather than on how it came not to be there.
 
-  rm -f "$source_cache" 2>/dev/null || true
+rm -f "$source_cache" 2>/dev/null || true
 
-  mkdir -p "$IN/cache" 2>/dev/null || true
+mkdir -p "$IN/cache" 2>/dev/null || true
 
-  if "$IN/hashcat.bin" --module-cache-rebuild --cache-path "$IN/cache"; then
-    echo "* the module options cache was built from the modules in this tree"
-  else
-    echo "! the module options cache could not be built, so none is packed and a first start loads every module once"
-  fi
-
+if "$IN/hashcat.bin" --module-cache-rebuild --cache-path "$IN/cache"; then
+  echo "* the module options cache was built from the modules in this tree"
+else
+  echo "! the module options cache could not be built, so none is packed and a first start loads every module once"
 fi
 
-if [ -n "$SOURCE_DATE_EPOCH" ] && [ -f "$source_cache" ]; then
+if [ -f "$source_cache" ]; then
 
   mkdir -p $OUT/cache
 
@@ -349,7 +349,7 @@ if [ -n "$SOURCE_DATE_EPOCH" ] && [ -f "$source_cache" ]; then
 
     target_file=$OUT/cache/module_options.$target_suffix.cache
 
-    if python3 $IN/tools/module_cache_retarget.py --in "$source_cache" --source-modules $IN/modules --modules $OUT/modules --suffix $target_suffix $os_arg $cpu_arg --epoch $SOURCE_DATE_EPOCH --out $target_file; then
+    if python3 $IN/tools/module_cache_retarget.py --in "$source_cache" --source-modules $IN/modules --modules $OUT/modules --suffix $target_suffix $os_arg $cpu_arg --epoch $pack_epoch --out $target_file; then
       packed_caches=$((packed_caches + 1))
       continue
     fi
@@ -369,13 +369,13 @@ else
   echo "* no module options cache is packed, so a first start loads every module once"
 fi
 
-# A reproducible archive needs every file to carry the same time on every build, and 7z stores it.
-# This comes after the cache above, so that the cache files and the directory holding them are given
-# the same time as everything else.
+# One time on every file in the archive, which 7z stores and which the cache above has already been
+# told. A reproducible archive needs it to be the same time on every build, which is what
+# SOURCE_DATE_EPOCH is for, and a build that names none needs the one time all the same. This comes
+# after the cache above, so that the cache files and the directory holding them are given the same time
+# as everything else.
 
-if [ -n "$SOURCE_DATE_EPOCH" ]; then
-  find $OUT -exec touch -h -d @$SOURCE_DATE_EPOCH {} +
-fi
+find $OUT -exec touch -h -d @$pack_epoch {} +
 
 # The cache read end to end once, by the binary beside it, on the times the touch above has just set.
 # What this proves is the whole chain: the format, the identities worked out from the epoch, the order
