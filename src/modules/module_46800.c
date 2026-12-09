@@ -50,7 +50,7 @@ static const char *ST_HASH        = "$rar$50$*0*38466361001011015181344360681307
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash. The old $rar5$ hash format is still accepted.";
+  return "Use tools/rar2hashcat.py to get the hash. The old $rar5$ hash format is still accepted.";
 }
 
 typedef struct pbkdf2_sha256_tmp
@@ -111,8 +111,8 @@ typedef struct rar50_hook
 
 } rar50_hook_t;
 
-// The most encrypted data one hash line may carry. ArchiveWolf emits an entry whole up to this size
-// and emits nothing above it, because a cut stream cannot be checked against the file checksum.
+// The most encrypted data one hash line may carry. tools/rar2hashcat.py writes an entry whole up to
+// this size and nothing above it, because a cut stream cannot be checked against the file checksum.
 
 #define RAR50_DATA_MAX (4 * 1024 * 1024)
 

@@ -44,8 +44,8 @@
 
 #define RAR1520_KERNEL_DATA 262144
 
-// The most encrypted data one hash line may carry. ArchiveWolf emits an entry whole up to this size
-// and emits nothing above it, because a cut stream cannot be checked against the file CRC32.
+// The most encrypted data one hash line may carry. tools/rar2hashcat.py writes an entry whole up to
+// this size and nothing above it, because a cut stream cannot be checked against the file CRC32.
 
 #define RAR1520_DATA_MAX (4 * 1024 * 1024)
 

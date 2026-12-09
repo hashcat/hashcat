@@ -51,8 +51,8 @@ static const char *ST_HASH_KERNEL = "$rar$30$*1*5ad0be53f1c3a7e9*45b3570e*100*f1
 
 #include "hooks_common.c"
 
-// The most encrypted data one hash line may carry. ArchiveWolf emits an entry whole up to this size
-// and emits nothing above it, because a cut stream cannot be checked against the file CRC32.
+// The most encrypted data one hash line may carry. tools/rar2hashcat.py writes an entry whole up to
+// this size and nothing above it, because a cut stream cannot be checked against the file CRC32.
 
 #define RAR30_DATA_MAX (4 * 1024 * 1024)
 
@@ -397,7 +397,7 @@ static bool        module_length_sort    (MAYBE_UNUSED const hashconfig_t *hashc
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash. The old $RAR3$ hash format is still accepted.";
+  return "Use tools/rar2hashcat.py to get the hash. The old $RAR3$ hash format is still accepted.";
 }
 
 typedef struct rar30_tmp

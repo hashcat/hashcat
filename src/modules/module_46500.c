@@ -54,7 +54,7 @@ static u64 module_kern_bits (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash.";
+  return "Use tools/rar2hashcat.py to get the hash.";
 }
 
 // The kernel verifies a stored entry without its data, see rar1520_t, so the esalt has none.

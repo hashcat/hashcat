@@ -36,7 +36,7 @@
 
 """Read a password protected RAR archive and write the hash lines for hashcat modes 46500 to 46800.
 
-The lines are the ones ArchiveWolf writes, field for field:
+The lines, field for field:
 
     $rar$15$*crc*ps*us*method*data$/rar$                             RAR 1.5        -m 46500
     $rar$20$*crc*ps*us*method*data$/rar$                             RAR 2.0        -m 46600
@@ -45,8 +45,7 @@ The lines are the ones ArchiveWolf writes, field for field:
 
 It reads the RAR 1.5 to 3.0 layout and the RAR 5.0 layout, which the published RAR 3.93 technical
 note and the RAR 5.0 archive format description document, with the names, values and checks of
-UnRAR 7.3.2 (see the comment above). Which entry is picked, and what is left out, follows
-ArchiveWolf:
+UnRAR 7.3.2 (see the comment above). Which entry is picked, and what is left out:
 
   * An archive with encrypted headers (rar -hp) gets one line. For RAR 3.0 that is the salt behind
     the main header and the encrypted block behind the last place that salt occurs: 32 bytes for a
@@ -58,7 +57,7 @@ ArchiveWolf:
   * An entry gets no line when no password could be confirmed from it: an empty file, one whose
     encrypted data is over 4 MiB, a compressed member of a solid archive that needs the files
     before it, or one that continues in another volume.
-  * RAR 1.3 and 1.4 archives get none. Their key is 24 bits, which ArchiveWolf searches itself.
+  * RAR 1.3 and 1.4 archives get none. Their key has 24 bits, too few to need a hashcat mode.
 
 A self-extracting archive is read from its RAR signature on, searched for in the first 4 MiB of
 the file, as UnRAR searches for it.
@@ -187,7 +186,7 @@ BLAKE2_DIGEST_SIZE = 32
 
 LG2_COUNT_MAX = 24
 
-# The name ArchiveWolf gives the entry it makes for the archive encryption header of RAR 5.
+# The name of the entry made for the archive encryption header of RAR 5.0, which has no file name.
 
 HEADER_ENCRYPTED_NAME = b"<header-encrypted>"
 
@@ -221,7 +220,7 @@ class RarError(Exception):
 
 @dataclass
 class Entry:
-    """One file or service header, or the archive encryption header of RAR 5."""
+    """One file or service header, or the archive encryption header of RAR 5.0."""
 
     name: bytes = b""
     compressed_size: int = 0
