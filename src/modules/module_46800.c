@@ -50,7 +50,7 @@ static const char *ST_HASH        = "$rar$50$*0*38466361001011015181344360681307
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "You can use https://github.com/hashcat/hashcat/blob/master/tools/rar2hashcat.py or ArchiveWolf to extract $rar$50$ hashes. The $rar5$ lines of the former mode 13000 are read as well. A type 1 line carries the whole encrypted entry, up to 4 MiB. Every line of a run gets the room of its longest line. Where that room for every line would take more than half of the free host memory, it is cut to fit and the lines that need more are refused when they are loaded: split such a hash file.";
+  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash. The old $rar5$ hash format is still accepted.";
 }
 
 typedef struct pbkdf2_sha256_tmp

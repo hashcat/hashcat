@@ -397,7 +397,7 @@ static bool        module_length_sort    (MAYBE_UNUSED const hashconfig_t *hashc
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "You can use https://github.com/hashcat/hashcat/blob/master/tools/rar2hashcat.py or ArchiveWolf to extract $rar$30$ hashes. The $RAR3$ lines of the former modes 12500, 23700 and 23800 are read as well. A type 1 line carries the whole encrypted entry, up to 4 MiB. A stored entry of up to 320 KiB is verified on the device, and a compressed entry or a larger stored one on the host. The device keeps a buffer that holds the largest of those entries for every line of the hash file, 128 MiB in all at most, so in a hash file of more than 409 lines that size can be lowered and the larger stored entries are then verified on the host: split such a hash file to keep them on the device. A device that cannot allocate that buffer in one piece is skipped: split such a hash file as well. The entries verified on the host get the room of the longest of them, and where that room for every line would take more than half of the free host memory, it is cut to fit and the lines that need more are refused when they are loaded: split such a hash file.";
+  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash. The old $RAR3$ hash format is still accepted.";
 }
 
 typedef struct rar30_tmp

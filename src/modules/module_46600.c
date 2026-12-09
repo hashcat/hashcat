@@ -54,7 +54,7 @@ static u64 module_kern_bits (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "You can use https://github.com/hashcat/hashcat/blob/master/tools/rar2hashcat.py or ArchiveWolf to extract the hashes. A line carries the whole encrypted entry. The password is used as raw bytes, in the code page of the system that created the archive. Every line of a run gets the room of its longest line. Where that room for every line would take more than half of the free host memory, it is cut to fit and the lines that need more are refused when they are loaded: split such a hash file.";
+  return "Use tools/rar2hashcat.py or ArchiveWolf to get the hash.";
 }
 
 static u64 module_esalt_size (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
