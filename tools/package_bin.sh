@@ -222,7 +222,21 @@ chmod 644 $OUT/masks/*
 chmod 755 $OUT/bridges
 chmod 644 $OUT/bridges/*
 chmod 755 $OUT/bridges/subs
-chmod 644 $OUT/bridges/subs/*
+
+# bridges/subs holds what the Rust plugin builds, and the repository tracks only a .gitkeep there,
+# which a glob does not match. A build without a usable Rust toolchain leaves nothing else, so the
+# unmatched glob under set -e stopped the packaging here, after the whole tree had been copied. A
+# missing Rust toolchain is safe to ignore at build time, per src/rust_toolchain.mk, so it is
+# ignored here too.
+
+set -- $OUT/bridges/subs/*
+
+if [ -e "$1" ]; then
+  chmod 644 "$@"
+else
+  echo "* bridges/subs holds no Rust plugin, so this package carries none"
+fi
+
 chmod 755 $OUT/feeds
 chmod 644 $OUT/feeds/*
 chmod 755 $OUT/modules
