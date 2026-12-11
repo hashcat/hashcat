@@ -31,6 +31,9 @@
 // whether there is one is kept: the callback itself runs from the loaded module of the hash-mode in
 // use, the only one whose options are checked. A string is "-" for none and "=" and the text
 // otherwise, with a backslash and every byte outside printable ASCII written as \xHH.
+//
+// The comptime field is always 0. What a row means is covered by the format and the interface fields,
+// and each module by its own size and time.
 
 #define MODULE_CACHE_MAGIC    "hashcat module options cache"
 #define MODULE_CACHE_FORMAT   1
@@ -200,22 +203,22 @@ static void module_cache_text_string (module_cache_text_t *text, const char *s)
 // Everything other than the modules themselves that a scan of the modules depends on: the binary, the
 // interface a module has to be built for, and the platform.
 
-static void module_cache_text_build (module_cache_text_t *text, const char *version, const int comptime)
+static void module_cache_text_build (module_cache_text_t *text, const char *version)
 {
   module_cache_text_add (text, "build", 5);
 
   module_cache_text_string (text, version);
 
-  module_cache_text_printf (text, "\t%d\t%d\t%u\t%d\t%u\t%s-%s\n", comptime, HC_PLUGIN_ABI_VERSION, (u32) MODULE_CONTEXT_SIZE_CURRENT, MODULE_INTERFACE_VERSION_MINIMUM, (u32) sizeof (void *), MODULE_CACHE_OS, MODULE_CACHE_CPU);
+  module_cache_text_printf (text, "\t0\t%d\t%u\t%d\t%u\t%s-%s\n", HC_PLUGIN_ABI_VERSION, (u32) MODULE_CONTEXT_SIZE_CURRENT, MODULE_INTERFACE_VERSION_MINIMUM, (u32) sizeof (void *), MODULE_CACHE_OS, MODULE_CACHE_CPU);
 }
 
-module_cache_writer_t *module_cache_write_begin (const char *version, const int comptime)
+module_cache_writer_t *module_cache_write_begin (const char *version)
 {
   module_cache_writer_t *writer = (module_cache_writer_t *) hccalloc (1, sizeof (module_cache_writer_t));
 
   module_cache_text_printf (&writer->text, "%s\t%d\n", MODULE_CACHE_MAGIC, MODULE_CACHE_FORMAT);
 
-  module_cache_text_build (&writer->text, version, comptime);
+  module_cache_text_build (&writer->text, version);
 
   return writer;
 }
@@ -507,7 +510,7 @@ static bool module_cache_parse_row (char **fields, module_option_t *row)
 // in this format, or written by another build or for another platform. Whether its modules are the
 // ones in modules/ now is checked by the caller.
 
-module_cache_t *module_cache_load (const char *dir, const char *version, const int comptime)
+module_cache_t *module_cache_load (const char *dir, const char *version)
 {
   char *path = NULL;
 
@@ -561,7 +564,7 @@ module_cache_t *module_cache_load (const char *dir, const char *version, const i
 
   module_cache_text_printf (&want, "%s\t%d\n", MODULE_CACHE_MAGIC, MODULE_CACHE_FORMAT);
 
-  module_cache_text_build (&want, version, comptime);
+  module_cache_text_build (&want, version);
 
   const bool head = (want.failed == false) && (want.len <= size) && (memcmp (buf, want.buf, want.len) == 0);
 

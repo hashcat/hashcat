@@ -1051,23 +1051,15 @@ $(foreach P,$(PLATFORMS),$(eval LFLAGS_$(P) += $(HARDEN_LFLAGS_$(P))))
 ##
 ## Reproducibility
 ##
-## Three things in a build move on their own, and all three end up inside what ships: the moment it
-## happened, the name of the checkout it happened in, and the directory it happened in. Two builds of
-## one commit are then different bytes, and nobody can check that a release was built from the source
-## it says it was.
+## Two things in a build move on their own, and both end up inside what ships: the name of the
+## checkout it happened in, and the directory it happened in. Two builds of one commit are then
+## different bytes, and nobody can check that a release was built from the source it says it was.
 ##
-## The first two are pinned by asking, so that a developer build carries on being told apart from the
-## one before it. SOURCE_DATE_EPOCH is the convention for a build timestamp and is taken from the
-## environment when it is set. VERSION_TAG is already overridable from the command line, and
-## PRODUCTION=1 pins it to the release version, so a reproducible release is make PRODUCTION=1 with
-## SOURCE_DATE_EPOCH set and nothing else.
+## The first is pinned by asking, so that a developer build carries on being told apart from the one
+## before it. VERSION_TAG is already overridable from the command line, and PRODUCTION=1 pins it to
+## the release version, so a reproducible release is make PRODUCTION=1 and nothing else.
 ##
-## COMPTIME is also the first element of the kernel cache key, and pinning it used to mean an edited
-## .cl file was never recompiled, because the key said nothing about the source. The key carries a
-## digest of the kernel that is compiled and a digest of every other file in the kernel directory
-## now, so it turns over when the kernels do and not when the frontend happens to be relinked.
-##
-## The third is pinned always, because there is no reason for it ever to be there. -ffile-prefix-map
+## The second is pinned always, because there is no reason for it ever to be there. -ffile-prefix-map
 ## rewrites the build directory to a dot wherever the compiler would have written it out, which is
 ## the debug information and __FILE__. Without it the debug files name whoever built them and their
 ## home directory, and two builds of one commit in two directories differ.
@@ -1076,8 +1068,6 @@ $(foreach P,$(PLATFORMS),$(eval LFLAGS_$(P) += $(HARDEN_LFLAGS_$(P))))
 ## differing between two Windows builds. Nothing reads it here, so it is turned off rather than
 ## pinned.
 ##
-
-COMPTIME                := $(or $(SOURCE_DATE_EPOCH),$(shell date +%s))
 
 REPRO_TRY               := -ffile-prefix-map=$(CURDIR)=.
 
@@ -1088,6 +1078,33 @@ REPRO_LFLAGS_PE         := -Wl,--no-insert-timestamp
 REPRO_LFLAGS_MACHO      :=
 
 $(foreach P,$(PLATFORMS),$(eval LFLAGS_$(P) += $(REPRO_LFLAGS_$(FORMAT_$(P)))))
+
+##
+## The kernel cache key
+##
+## A compiled kernel is cached under a key that names what it was built from. hashcat reads and
+## hashes the kernel sources itself, but it cannot read the code that drives the compiler, so that is
+## hashed here. KERNEL_BUILD_ID is a digest of the files that hold that code, of the release version
+## and of KERNEL_BUILD_EPOCH. Every release starts a new kernel cache, and so does a build in which one
+## of those files changed. A relink that touched none of them keeps the kernels already compiled.
+##
+## KERNEL_BUILD_EPOCH is for a change somewhere else that alters how a kernel is compiled, in a header
+## for example. Such a change bumps it.
+##
+
+KERNEL_BUILD_EPOCH      := 1
+
+KERNEL_BUILD_SRC        := src/backend.c src/feed.c
+
+ifeq ($(UNAME),Darwin)
+KERNEL_BUILD_SRC        += src/ext_metal.m
+endif
+
+KERNEL_BUILD_ID         := $(firstword $(shell { echo '$(VERSION_PURE) $(KERNEL_BUILD_EPOCH)'; cat $(KERNEL_BUILD_SRC); } | cksum))
+
+ifeq ($(KERNEL_BUILD_ID),)
+$(error ! cksum could not digest $(KERNEL_BUILD_SRC))
+endif
 
 ##
 ## Plugins
@@ -1475,6 +1492,16 @@ FORCE:
 obj/arrangement: FORCE
 	@printf '%s\n' '$(subst ','\'',$(ARRANGEMENT))' | cmp -s - $@ || printf '%s\n' '$(subst ','\'',$(ARRANGEMENT))' > $@
 
+# The same for KERNEL_BUILD_ID, which only backend.c is compiled with. A change to feed.c, to the
+# release version or to the epoch then recompiles backend.c, and no other object.
+
+obj/kernel_build: FORCE
+	@printf '%s\n' '$(KERNEL_BUILD_ID)' | cmp -s - $@ || printf '%s\n' '$(KERNEL_BUILD_ID)' > $@
+
+$(foreach P,$(PLATFORMS),obj/backend.$(P).o): obj/kernel_build
+
+obj/backend.%.o: CFLAGS_CORE += -DKERNEL_BUILD_ID=$(KERNEL_BUILD_ID)u
+
 ##
 ## Rules: the core
 ##
@@ -1605,7 +1632,7 @@ $(foreach P,$(SHARED_PLATFORMS),$(eval $(call LIBRARY_RULES,$(P))))
 ## Windows is given no folders because it has no install prefix, it reads what it needs from beside
 ## the executable.
 
-FRONTEND_DEFINES        := -DCOMPTIME=$(COMPTIME) -DVERSION_TAG=\"$(VERSION_TAG)\"
+FRONTEND_DEFINES        := -DVERSION_TAG=\"$(VERSION_TAG)\"
 FRONTEND_FOLDERS        := -DINSTALL_FOLDER=\"$(INSTALL_FOLDER)\" -DSHARED_FOLDER=\"$(SHARED_FOLDER)\" -DDOCUMENT_FOLDER=\"$(DOCUMENT_FOLDER)\" -DPLUGINS_FOLDER=\"$(PLUGINS_FOLDER)\"
 
 FRONTEND_DEFINES_NATIVE := $(FRONTEND_DEFINES) $(FRONTEND_FOLDERS)
@@ -1769,6 +1796,7 @@ clean:
 	$(RM) -f obj/*.a
 	$(RM) -f obj/*.c
 	$(RM) -f obj/arrangement
+	$(RM) -f obj/kernel_build
 	$(RM) -f *.dylib
 	$(RM) -f *.bin *.exe
 	$(RM) -f *.pid

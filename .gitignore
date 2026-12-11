@@ -43,6 +43,7 @@ obj/*.d
 obj/*.map
 obj/*.def
 obj/arrangement
+obj/kernel_build
 
 # obj/api.c is written by the build, and make clean deletes it. Tracked it would make every
 # tree that has been cleaned report as modified, and a fresh clone would find it already newer

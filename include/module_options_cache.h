@@ -51,9 +51,9 @@ typedef struct module_cache
 typedef struct module_cache_writer module_cache_writer_t;
 
 bool                   module_cache_identity    (const char *path, module_cache_id_t *id);
-module_cache_t        *module_cache_load        (const char *dir, const char *version, const int comptime);
+module_cache_t        *module_cache_load        (const char *dir, const char *version);
 void                   module_cache_free        (module_cache_t *cache);
-module_cache_writer_t *module_cache_write_begin (const char *version, const int comptime);
+module_cache_writer_t *module_cache_write_begin (const char *version);
 void                   module_cache_write_rows  (module_cache_writer_t *writer, const char *base, const module_cache_id_t *id, const module_option_t *rows);
 bool                   module_cache_write_end   (module_cache_writer_t *writer, const char *dir, const bool make_dir, const bool keep);
 

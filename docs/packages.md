@@ -41,4 +41,4 @@ Setting `MCPU=` selects an explicit target core when the default is unsuitable, 
 
 ### Reproducible builds ###
 
-Two builds of the same commit produce identical bytes when `SOURCE_DATE_EPOCH` and `PRODUCTION=1` are set, which fix the inputs that otherwise vary. The binaries record the hardening flags they were built with rather than inheriting whatever the build machine had.
+Two builds of the same commit produce identical bytes when `PRODUCTION=1` is set, which fixes the version name that otherwise comes from the checkout. The binaries record the hardening flags they were built with rather than inheriting whatever the build machine had.

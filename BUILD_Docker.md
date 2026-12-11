@@ -43,7 +43,7 @@ For a beta you hand out, name the commit instead, `--build-arg HASHCAT_REF=1234a
 
 A ref older than v8.0.0 is refused rather than built. This file passes `CC_WIN=clang`, and a Makefile from before the shared core has no way to tell clang which target a Windows artifact is for.
 
-`SOURCE_DATE_EPOCH` pins the build time that goes into the binaries, which is otherwise the moment of the build. Rebuilding a release to the same bytes therefore means passing the commit time of its tag, `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v8.1.0)`. A beta has no use for it.
+`SOURCE_DATE_EPOCH` pins the time given to every file in the packages, which is otherwise the moment of packing. Rebuilding a release to the same bytes therefore means passing the commit time of its tag, `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v8.1.0)`. A beta has no use for it.
 
 Every package carries a module options cache, so that a first start does not have to collect the options of every hash-mode. It goes into the 7z alone. A zip entry carries the exact time only in an extra field that the extractors Windows provides ignore, which leaves the unpacked modules with times no cache can match.
 

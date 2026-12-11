@@ -2303,7 +2303,7 @@ int main (int argc, char **argv)
     return 0;
   }
 
-  if (module_options_init (hashcat_ctx, install_folder, shared_folder, VERSION_TAG, COMPTIME) == -1)
+  if (module_options_init (hashcat_ctx, install_folder, shared_folder, VERSION_TAG, 0) == -1)
   {
     user_options_destroy (hashcat_ctx);
 
@@ -2421,7 +2421,7 @@ int main (int argc, char **argv)
 
   main_timing_start (MAIN_TIMING_SESSION_INIT);
 
-  const int session_init_rc = hashcat_session_init (hashcat_ctx, install_folder, shared_folder, argc, argv, COMPTIME);
+  const int session_init_rc = hashcat_session_init (hashcat_ctx, install_folder, shared_folder, argc, argv, 0);
 
   main_timing_stop (MAIN_TIMING_SESSION_INIT);
 

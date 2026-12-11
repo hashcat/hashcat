@@ -219,9 +219,9 @@ ENV PATH=/root/.cargo/bin:$PATH
 # v8.0.0 is the first release that contains the core library, and the check below refuses an older
 # tree in one line rather than letting it fail at the link.
 #
-# SOURCE_DATE_EPOCH pins the build time that src/Makefile compiles in, which is otherwise the moment
-# of the build. A release passes its own commit time, git log -1 --format=%ct, so a later build of
-# the tag gives the same bytes.
+# SOURCE_DATE_EPOCH pins the time tools/package_bin.sh gives every file in a package, which is
+# otherwise the moment of packing. A release passes its own commit time, git log -1 --format=%ct, so
+# a later build of the tag gives the same bytes.
 #
 # It is declared without a default, and deliberately not repeated in the ENV block below. Either of
 # those puts an empty SOURCE_DATE_EPOCH in the environment, and clang refuses to run at all with one:

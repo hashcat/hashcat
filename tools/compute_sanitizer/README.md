@@ -32,11 +32,9 @@ reference unless the program is explicitly named. Confirmed via a real
 throwaway kernel during development: without this, Compute Sanitizer reports
 `main_kernel:527`; with it, `m17010-pure.cl:527`.
 
-No kernel-cache-key changes were needed: hashcat's kernel cache is keyed in
-part on `COMPTIME` (`src/Makefile:233`, a fresh Unix timestamp baked in at
-every link), which is already the first field hashed into both cache-key
-formulas in `src/backend.c`, so a `make clean && make DEBUG=1` rebuild
-naturally invalidates any previously-cached kernel binary, DEBUG or not.
+The kernel cache keys in `src/backend.c` end in a `-debug` marker in a DEBUG
+build, so a kernel cached by a release build is never loaded by a DEBUG build,
+or the other way round.
 
 ## `run.py build`
 

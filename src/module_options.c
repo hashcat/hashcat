@@ -518,9 +518,9 @@ static bool module_options_collect (hashcat_ctx_t *hashcat_ctx, module_options_t
 // *oom is set when the rows did not fit in memory. The cache is then not used, and the start has to
 // stop, because the rows added before the failure are already in module_options.
 
-static bool module_options_replay (hashcat_ctx_t *hashcat_ctx, module_options_t *module_options, const folder_config_t *folder_config, const char *dir, const char *version, const int comptime, const u32 *modes, const module_cache_id_t *ids, const u32 modes_cnt, bool *oom)
+static bool module_options_replay (hashcat_ctx_t *hashcat_ctx, module_options_t *module_options, const folder_config_t *folder_config, const char *dir, const char *version, const u32 *modes, const module_cache_id_t *ids, const u32 modes_cnt, bool *oom)
 {
-  module_cache_t *cache = module_cache_load (dir, version, comptime);
+  module_cache_t *cache = module_cache_load (dir, version);
 
   if (cache == NULL) return false;
 
@@ -606,7 +606,9 @@ static bool module_options_say_slow (const hc_timer_t timer, const u32 modes_cnt
   return true;
 }
 
-int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder, const char *shared_folder, const char *version, const int comptime)
+// comptime is not read. It stays so that the signature does not change within a major version.
+
+int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder, const char *shared_folder, const char *version, MAYBE_UNUSED const int comptime)
 {
   user_options_t *user_options = hashcat_ctx->user_options;
 
@@ -739,11 +741,11 @@ int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder,
 
   if ((cache_on == true) && (user_options->module_cache_rebuild == false))
   {
-    if ((cache_dir != NULL) && (module_options_replay (hashcat_ctx, module_options, &folder_config, cache_dir, version, comptime, modes, ids, modes_cnt, &oom) == true))
+    if ((cache_dir != NULL) && (module_options_replay (hashcat_ctx, module_options, &folder_config, cache_dir, version, modes, ids, modes_cnt, &oom) == true))
     {
       replayed_dir = cache_dir;
     }
-    else if ((oom == false) && (module_options_replay (hashcat_ctx, module_options, &folder_config, shared_dir, version, comptime, modes, ids, modes_cnt, &oom) == true))
+    else if ((oom == false) && (module_options_replay (hashcat_ctx, module_options, &folder_config, shared_dir, version, modes, ids, modes_cnt, &oom) == true))
     {
       replayed_dir = shared_dir;
     }
@@ -753,7 +755,7 @@ int module_options_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder,
 
   if ((replayed == false) && (oom == false))
   {
-    module_cache_writer_t *writer = ((cache_on == true) && (cache_dir != NULL)) ? module_cache_write_begin (version, comptime) : NULL;
+    module_cache_writer_t *writer = ((cache_on == true) && (cache_dir != NULL)) ? module_cache_write_begin (version) : NULL;
 
     module_ctx_t *module_ctx = (module_ctx_t *) hcmalloc (MODULE_CTX_SCRATCH_SIZE);
 

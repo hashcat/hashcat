@@ -11722,7 +11722,7 @@ static void backend_ctx_devices_none_reason (hashcat_ctx_t *hashcat_ctx)
   event_log_warning (hashcat_ctx, NULL);
 }
 
-int backend_ctx_devices_init (hashcat_ctx_t *hashcat_ctx, const int comptime)
+int backend_ctx_devices_init (hashcat_ctx_t *hashcat_ctx)
 {
   backend_ctx_t *backend_ctx = hashcat_ctx->backend_ctx;
 
@@ -12649,7 +12649,7 @@ int backend_ctx_devices_init (hashcat_ctx_t *hashcat_ctx, const int comptime)
 
   backend_ctx->target_msec  = TARGET_MSEC;
 
-  backend_ctx->comptime = comptime;
+  backend_ctx->kernel_build_id = KERNEL_BUILD_ID;
 
   // Read once here rather than once per device per kernel. It is the same answer for all of them, and
   // a benchmark run walks through every hash mode in one process.
@@ -16835,17 +16835,15 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     // name, so one key serves all three, and none of them is a per hash-mode kernel. The shared digest
     // therefore covers every source they are built from.
     //
-    // A DEBUG build compiles these CUDA kernels with nvrtc line info and a different program name, so
-    // its cache entries must not collide with a release build's when SOURCE_DATE_EPOCH pins COMPTIME
-    // and the source digests match. The "-debug" marker keeps the two apart; the release key, without
-    // it, is unchanged.
+    // A DEBUG build compiles these CUDA kernels with nvrtc line info and a different program name, from
+    // the same sources as a release build. The "-debug" marker keeps their cache entries apart.
 
-    const size_t dnclen_amp_mp = snprintf (device_name_chksum_amp_mp, HCBUFSIZ_TINY, "%d-%016" PRIx64 "-%d-%d-%s-%u-%u-%s-%d-%d-%d-%d-%u-%s-%s-%s-%u-%u"
+    const size_t dnclen_amp_mp = snprintf (device_name_chksum_amp_mp, HCBUFSIZ_TINY, "%u-%016" PRIx64 "-%d-%d-%s-%u-%u-%s-%d-%d-%d-%d-%u-%s-%s-%s-%u-%u"
       #if defined (DEBUG)
       "-debug"
       #endif
       ,
-      backend_ctx->comptime,
+      backend_ctx->kernel_build_id,
       backend_ctx->kernel_shared_chksum,
       backend_ctx->cuda_driver_version,
       backend_ctx->hip_runtimeVersion,
@@ -17169,13 +17167,13 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
 
       const u64 options_chksum = paw64 (build_options_module_buf, (size_t) build_options_module_len, (native_cubin == true) ? 1 : 0);
 
-      const size_t dnclen = snprintf (device_name_chksum, HCBUFSIZ_TINY, "%d-%016" PRIx64 "-%016" PRIx64 "-%d-%d-%s-%u-%u-%s-%d-%d-%d-%d-%u-%s-%s-%s-%d-%u-%u-%u-%u-%016" PRIx64
+      const size_t dnclen = snprintf (device_name_chksum, HCBUFSIZ_TINY, "%u-%016" PRIx64 "-%016" PRIx64 "-%d-%d-%s-%u-%u-%s-%d-%d-%d-%d-%u-%s-%s-%s-%d-%u-%u-%u-%u-%016" PRIx64
         // the same DEBUG marker as the shared key above, so a DEBUG main kernel never loads a release one
         #if defined (DEBUG)
         "-debug"
         #endif
         ,
-        backend_ctx->comptime,
+        backend_ctx->kernel_build_id,
         backend_ctx->kernel_shared_chksum,
         source_chksum,
         backend_ctx->cuda_driver_version,

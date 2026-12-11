@@ -2747,7 +2747,9 @@ typedef struct backend_ctx
   bool                need_sysfs_cpu;
   bool                need_iokit;
 
-  int                 comptime;
+  // digest of the code that compiles kernels, worked out by src/Makefile
+
+  u32                 kernel_build_id;
 
   // digest of every kernel source that is shared by all kernels, read once because it does not depend
   // on the device or on the hash mode

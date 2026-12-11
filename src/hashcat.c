@@ -2543,7 +2543,9 @@ static void backend_watchdog_stop (hashcat_ctx_t *hashcat_ctx, const bool watchd
   if (watchdog == true) hc_thread_wait (1, watchdog_thr);
 }
 
-int hashcat_session_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder, const char *shared_folder, int argc, char **argv, const int comptime)
+// comptime is not read. It stays so that the signature does not change within a major version.
+
+int hashcat_session_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder, const char *shared_folder, int argc, char **argv, MAYBE_UNUSED const int comptime)
 {
   user_options_t *user_options = hashcat_ctx->user_options;
 
@@ -2787,7 +2789,7 @@ int hashcat_session_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder
 
   EVENT (EVENT_BACKEND_DEVICES_INIT_PRE);
 
-  const int rc_devices_init = backend_ctx_devices_init (hashcat_ctx, comptime);
+  const int rc_devices_init = backend_ctx_devices_init (hashcat_ctx);
 
   backend_watchdog_stop (hashcat_ctx, watchdog, &watchdog_thr);
 

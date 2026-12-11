@@ -878,9 +878,9 @@ static bool feed_name_is_safe (const char *s, const size_t max)
 // Keyed on everything hashcat keys its own kernels on, plus three things hashcat gets for free and a
 // feed does not: the feed's name, so that two feeds cannot collide; the build options, because
 // hashcat's are a function of what is already in the key and a feed's are not; and the kernel source
-// itself, because comptime is the build timestamp of the binary and does not move when an editable
-// data file next to it changes. Hashing the source rather than its size and mtime is both cheaper to
-// be sure about and immune to a filesystem with a coarse clock.
+// itself, because nothing else in the key moves when an editable data file next to the binary
+// changes. Hashing the source rather than its size and mtime is both cheaper to be sure about and
+// immune to a filesystem with a coarse clock.
 
 static void feed_gpu_cache_key (hashcat_ctx_t *hashcat_ctx, const hc_device_param_t *device_param, const char *name, const char *opts, const char *source, const size_t source_len, char *out, const size_t out_size)
 {
@@ -888,9 +888,9 @@ static void feed_gpu_cache_key (hashcat_ctx_t *hashcat_ctx, const hc_device_para
 
   char ident[HCBUFSIZ_TINY];
 
-  const int ident_len = snprintf (ident, sizeof (ident), "%s-%d-%d-%d-%s-%u-%u-%s-%d-%u-%s-%s-%s-%d",
+  const int ident_len = snprintf (ident, sizeof (ident), "%s-%u-%d-%d-%s-%u-%u-%s-%d-%u-%s-%s-%s-%d",
     name,
-    backend_ctx->comptime,
+    backend_ctx->kernel_build_id,
     backend_ctx->cuda_driver_version,
     backend_ctx->hip_runtimeVersion,
     (backend_ctx->metal_runtimeVersionStr != NULL) ? backend_ctx->metal_runtimeVersionStr : "",
