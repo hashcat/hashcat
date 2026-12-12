@@ -321,6 +321,8 @@ void pw_batch_reset (pw_batch_t *batch)
 
   batch->runs.cnt = 0;
 
+  batch->hcwl_active = false;
+
   batch->pws_idx[0].off = 0;
   batch->pws_idx[0].cnt = 0;
   batch->pws_idx[0].len = 0;

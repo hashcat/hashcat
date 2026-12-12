@@ -514,6 +514,9 @@ typedef enum hc_dev_kern
   HC_DEV_KERN_ATINIT,
   HC_DEV_KERN_UTF8TOUTF16LE,
   HC_DEV_KERN_DECOMPRESS,
+  HC_DEV_KERN_DECOMPRESS_FC,
+  HC_DEV_KERN_DECOMPRESS_FC_CO,
+  HC_DEV_KERN_FCWL,
   HC_DEV_KERN_AUX1,
   HC_DEV_KERN_AUX2,
   HC_DEV_KERN_AUX3,
@@ -1761,6 +1764,15 @@ typedef struct pw_batch
 
   u64 words_extra_amp;
 
+  // hcwl bulk delivery: when hcwl_active, pws_comp holds the compressed front-coded block stream
+  // (hcwl_comp_bytes long) and pws_idx holds hcwl_nblocks block descriptors; the device decodes them
+  // and emits this batch's word window [hcwl_emit_lo, hcwl_emit_lo + pws_cnt) of the staged blocks.
+
+  bool hcwl_active;
+  u64  hcwl_nblocks;
+  u64  hcwl_comp_bytes;
+  u64  hcwl_emit_lo;
+
 } pw_batch_t;
 
 typedef struct cpt
@@ -2389,6 +2401,18 @@ typedef struct hc_device_param
   void   *kernel_params_atinit[PARAMCNT];
   void   *kernel_params_utf8toutf16le[PARAMCNT];
   void   *kernel_params_decompress[PARAMCNT];
+
+  // hcwl: front-coded wordlist container GPU decode (-a 0 straight dict, bulk feed delivery). When
+  // hcwl_active is set, run_copy uploads the compressed block stream (hcwl_comp_bytes long) + the
+  // repurposed block directory and runs gpu_decompress_fc, which emits only words in the device's
+  // assigned window [hcwl_emit_lo, hcwl_emit_lo + hcwl_emit_cnt) of the staged blocks.
+  bool    hcwl_active;
+  bool    hcwl_coalesced;   // container is K=16 with short words: use the coalesced decode kernel
+  bool    hcwl_fused;       // this device built m04000_fcwl: decode and hash inline, no pw_t staged
+  u64     hcwl_nblocks;
+  u64     hcwl_comp_bytes;
+  u64     hcwl_emit_lo;
+  u64     hcwl_emit_cnt;
 
   u32     kernel_params_mp_buf32[PARAMCNT];
   u64     kernel_params_mp_buf64[PARAMCNT];
@@ -3942,6 +3966,21 @@ typedef struct generic_global_ctx
   // stay where those feeds expect them.
 
   u128 dev_total_u128;
+
+  // hcwl: a packed front-coded container the device can decode in bulk. feed_hcwl sets these in
+  // global_init () when the mapped container is GPU-decodable; the dispatcher reads them to ship
+  // compressed blocks to the device instead of host-producing words. The pointers are into the feed's
+  // own mapping, which outlives the run. Appended last, after every field older feeds were built
+  // against, so their offsets do not move.
+
+  bool        bulk_ready;
+  const u8   *bulk_stream;
+  const u64  *bulk_dir;
+  u64         bulk_block_size;
+  u64         bulk_num_blocks;
+  u64         bulk_num_words;
+  u64         bulk_max_word_len;
+  u64         bulk_max_block_bytes;
 
 } generic_global_ctx_t;
 
