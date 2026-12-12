@@ -668,6 +668,26 @@ If the device remains absent, confirm that openFPGALoader reported `done 1`, ind
 
 When scripting this check, note that `lspci -d 10ee:` **returns success even with no matches**. Count its output lines instead of relying on the exit status.
 
+### Switching designs without a reboot
+
+**Whether the reboot can be skipped depends on the mainboard.** Where `lspci` already lists the card, its root port is visible, so the kernel only has to drop the old endpoint and find the new one. A design running before the host started puts the card in that state, such as the factory image a YPCB-00338-1P1 loads from its BPI flash, or an earlier hashcat bitstream. A PCIe slot need not behave like a hot-plug capable bridge, so reboot whenever the card does not come back after the rescan.
+
+Remove the device, program the FPGA with the command above, then rescan:
+
+```
+echo 1 | sudo tee /sys/bus/pci/devices/0000:09:00.0/remove
+# program the FPGA here
+echo 1 | sudo tee /sys/bus/pci/rescan
+```
+
+Replace `0000:09:00.0` with the address that `lspci -d 10ee:` prints for the card.
+
+**Programming alone is not enough.** The PCIe endpoint enumerated at boot stays in place, so `lspci` keeps showing the old device and the driver keeps its stale mapping. Until the remove and rescan, hashcat reports `device responds, but is not running a hashcat FPGA design`.
+
+That message comes from the identity hashcat reads through the driver's register map rather than from the PCI IDs, so it cannot tell a foreign LiteX bitstream from a driver built for another algorithm. `sudo dmesg | grep 'Version hcfpga'` names the design that is actually loaded. The product ID is still a quick check that the rescan took effect, because a Series 7 LiteX target encodes its PCIe link width there, `10ee:7028` for eight lanes and `10ee:7021` for one.
+
+This sequence works on a YPCB-00338-1P1 behind a Thunderbolt 3 bridge, which supports hot-plug, with the factory image running before the switch.
+
 ### Making it survive a power cycle
 
 A JTAG-loaded design is lost at power-off. After validating the bitstream, use the board-specific non-volatile method below when available.
