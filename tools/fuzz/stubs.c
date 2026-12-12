@@ -249,3 +249,15 @@ const char *module_option_str (const user_options_t *user_options, const char *n
 
   return NULL;
 }
+
+// The RAR modules bound the room for an entry by the free host memory. That lives in src/system.c,
+// which a parser target does not link, and "not known" leaves the room as the lines ask for it.
+
+bool get_free_memory (u64 *free_mem);
+
+bool get_free_memory (u64 *free_mem)
+{
+  (void) free_mem;
+
+  return false;
+}

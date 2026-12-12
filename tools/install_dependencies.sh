@@ -9,7 +9,7 @@
 ##
 ## Everything the suite needs that is not a perl or python module: the system
 ## packages, the cpanm and pyenv bootstraps that install_modules.sh builds on,
-## and the three -g generator tools that no package manager carries. Run this
+## and the four -g generator tools that no package manager carries. Run this
 ## first, then ./install_modules.sh.
 ##
 ## Safe to run again. Every step checks for what it installs and skips it.
@@ -43,6 +43,14 @@ xz-utils tk-dev libffi-dev liblzma-dev libxml2-dev libxmlsec1-dev
 libgmp-dev libpcap-dev libnss3-dev libkrb5-dev
 zip gnupg gnupg1 cryptsetup tcplay expect
 p7zip-full libcompress-raw-lzma-perl qpdf ghostscript openssh-client"
+
+# rar 2.90 below is a 32 bit program.
+
+MACHINE="$(uname -m)"
+
+if [[ "${MACHINE}" == "x86_64" ]]; then
+  APT_PACKAGES="${APT_PACKAGES} libc6-i386"
+fi
 
 install_packages ()
 {
@@ -140,7 +148,7 @@ install_pyenv ()
 # The -g tools with no package. Everything below is optional: without one, -g records a skip that
 # names it and carries on, for that format only.
 
-# John the Ripper jumbo, for zip2john, gpg2john, rar2john, 7z2john.pl, pdf2john.pl and
+# John the Ripper jumbo, for zip2john, gpg2john, 7z2john.pl, pdf2john.pl and
 # ssh2john.py. Note that apt install john is core John, which ships none of them. test.py looks on PATH and then at ${HOME}/john/run.
 
 install_john ()
@@ -173,8 +181,8 @@ install_john ()
   fi
 }
 
-# rar 6.12, for the RAR3 modes. apt install rar is 7.x, which can only write RAR5, so the -ma4
-# switch the RAR3 modes need is gone. This is a static binary and needs no root, and test.py looks
+# rar 6.12, for the RAR 3.0 mode. apt install rar is 7.x, which can only write RAR 5.0, so the -ma4
+# switch the RAR 3.0 mode needs is gone. This is a static binary and needs no root, and test.py looks
 # at ${HOME}/rar-old by default.
 
 install_rar ()
@@ -204,6 +212,45 @@ install_rar ()
   fi
 
   rm -f "${tarball}"
+}
+
+# rar 2.90, for the RAR 2.0 mode: the last RARLAB rar for Linux that writes RAR 2.0. It comes as a
+# self-extracting archive, which the rar 6.12 of install_rar unpacks, and it is a 32 bit program, so
+# it needs the 32 bit C library (libc6-i386 above). test.py looks at ${HOME}/rar-2.90 by default.
+
+install_rar2 ()
+{
+  echo "> rar 2.90 ..."
+
+  if [[ -x "${HOME}/rar-2.90/rar" ]]; then
+    echo "  already present"
+    return
+  fi
+
+  if [[ ! -x "${HOME}/rar-old/rar" ]]; then
+    echo "  FAILED, rar 6.12 is needed to unpack it"
+    note_failure "rar-2.90"
+    return
+  fi
+
+  local sfx="${HOME}/rarlnx29.sfx"
+
+  if ! curl -sSLo "${sfx}" https://www.rarlab.com/rar/rarlnx29.sfx; then
+    echo "  FAILED to download"
+    note_failure "rar-2.90"
+    return
+  fi
+
+  mkdir -p "${HOME}/rar-2.90"
+
+  if "${HOME}/rar-old/rar" e -y -inul "${sfx}" "${HOME}/rar-2.90/"; then
+    echo "  ok, ${HOME}/rar-2.90/rar"
+  else
+    echo "  FAILED to extract"
+    note_failure "rar-2.90"
+  fi
+
+  rm -f "${sfx}"
 }
 
 # veracrypt 1.25.9, for the RIPEMD-160 modes. 1.26 dropped them, and no distribution carries an
@@ -257,6 +304,7 @@ install_cpanm
 install_pyenv
 install_john
 install_rar
+install_rar2
 install_veracrypt
 
 echo

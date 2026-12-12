@@ -606,7 +606,7 @@ Callback `module_hook_extra_param_size()` reports the allocation size. At startu
 
 Both callbacks receive `hashcat_ctx_t *` first and can use the event logging functions. Initialization can therefore report why it failed, while termination can summarize information collected during the run. Because termination runs once per hook thread, a module that wants one summary line must aggregate the per-thread values and log them on the final call.
 
-See `src/modules/module_11600.c` and `src/modules/module_23800.c` for examples.
+See `src/modules/module_11600.c` and `src/modules/module_46700.c` for examples.
 
 ### module_benchmark_mask() ###
 
