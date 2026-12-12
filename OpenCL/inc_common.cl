@@ -1289,8 +1289,13 @@ DECLSPEC u32x hc_swap32 (const u32x v)
   // When Apple's Metal compiler folds rotate () on a constant, a rotation by 8 bits comes out as
   // one by 24, and one by 24 as one by 8. This form would then swap constant words wrong, such as
   // the strings of a hash recipe in a big endian family, so Metal takes hc_swap32_S () per lane.
+  //
+  // NVIDIA is out for a different reason. No NVIDIA driver had compiled this arm until the byte
+  // swap asm was removed, because an IS_NV arm came first and covered CUDA and the NVIDIA OpenCL
+  // view alike. The per lane form below folds to the same prmt.b32 that asm wrote by hand, once
+  // per lane, so NVIDIA gives up nothing by taking it.
 
-  #if defined USE_BITSELECT && defined USE_ROTATE && !defined IS_METAL
+  #if defined USE_BITSELECT && defined USE_ROTATE && !defined IS_METAL && !defined IS_NV
   r = bitselect (rotate (v, make_u32x (24)),
                  rotate (v, make_u32x ( 8)),
                             make_u32x (0x00ff00ff));
