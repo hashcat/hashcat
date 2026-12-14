@@ -10,7 +10,9 @@
 #include M2S(INCLUDE_PATH/inc_common.cl)
 #include M2S(INCLUDE_PATH/inc_hash_sha1.cl)
 #include M2S(INCLUDE_PATH/inc_cipher_aes.cl)
+#ifdef RAR30_KERNEL_DATA
 #include M2S(INCLUDE_PATH/inc_checksum_crc.cl)
+#endif
 #endif
 
 #define COMPARE_S M2S(INCLUDE_PATH/inc_comp_single.cl)
@@ -18,16 +20,15 @@
 
 #define ROUNDS 0x40000
 
-typedef struct rar3
+typedef struct rar30_hook
 {
-  u32 data[81920];
+  u32 ukey[4];
+  u32 iv[4];
+  u32 hook_success;
 
-  u32 pack_size;
-  u32 unpack_size;
+} rar30_hook_t;
 
-} rar3_t;
-
-typedef struct rar3_tmp
+typedef struct rar30_tmp
 {
   u32 dgst[5];
 
@@ -35,7 +36,29 @@ typedef struct rar3_tmp
 
   u32 iv[4];
 
-} rar3_tmp_t;
+  #ifdef RAR30_KERNEL_DATA
+  u32 rounds_done;
+  #endif
+
+} rar30_tmp_t;
+
+#ifdef RAR30_KERNEL_DATA
+
+// A stored entry the kernel verifies. The module passes the room of the run, see
+// rar30_kernel_room (). A run without such a line passes none and gets none of this code.
+
+#define RAR30_SALT_LEN_KERNEL 16
+
+typedef struct rar30
+{
+  u32 crc32;
+  u32 unpack_size;
+
+  u32 data[RAR30_KERNEL_DATA / 4];
+
+} rar30_t;
+
+#endif
 
 DECLSPEC void memcat8c_be (PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, const u32 len, const u32 append, PRIVATE_AS u32 *digest)
 {
@@ -100,7 +123,7 @@ DECLSPEC void memcat8c_be (PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u3
 // only change in this function compared to OpenCL/inc_hash_sha1.cl is that it returns
 // the expanded 64 byte buffer w0_t..wf_t in t[]:
 
-DECLSPEC void sha1_transform_rar29 (PRIVATE_AS const u32 *w0, PRIVATE_AS const u32 *w1, PRIVATE_AS const u32 *w2, PRIVATE_AS const u32 *w3, PRIVATE_AS u32 *digest, PRIVATE_AS u32 *t)
+DECLSPEC void sha1_transform_rar30 (PRIVATE_AS const u32 *w0, PRIVATE_AS const u32 *w1, PRIVATE_AS const u32 *w2, PRIVATE_AS const u32 *w3, PRIVATE_AS u32 *digest, PRIVATE_AS u32 *t)
 {
   u32 a = digest[0];
   u32 b = digest[1];
@@ -447,9 +470,9 @@ DECLSPEC void sha1_transform_rar29 (PRIVATE_AS const u32 *w0, PRIVATE_AS const u
 }
 
 // only change in this function compared to OpenCL/inc_hash_sha1.cl is that
-// it calls our modified sha1_transform_rar29 () function
+// it calls our modified sha1_transform_rar30 () function
 
-DECLSPEC void sha1_update_64_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, const int bytes, PRIVATE_AS u32 *t)
+DECLSPEC void sha1_update_64_rar30 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w0, PRIVATE_AS u32 *w1, PRIVATE_AS u32 *w2, PRIVATE_AS u32 *w3, const int bytes, PRIVATE_AS u32 *t)
 {
   if (bytes == 0) return;
 
@@ -485,7 +508,7 @@ DECLSPEC void sha1_update_64_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *
 
     if (len == 64)
     {
-      sha1_transform_rar29 (ctx->w0, ctx->w1, ctx->w2, ctx->w3, ctx->h, t);
+      sha1_transform_rar30 (ctx->w0, ctx->w1, ctx->w2, ctx->w3, ctx->h, t);
 
       ctx->w0[0] = 0;
       ctx->w0[1] = 0;
@@ -554,7 +577,7 @@ DECLSPEC void sha1_update_64_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *
       ctx->w3[2] |= w3[2];
       ctx->w3[3] |= w3[3];
 
-      sha1_transform_rar29 (ctx->w0, ctx->w1, ctx->w2, ctx->w3, ctx->h, t);
+      sha1_transform_rar30 (ctx->w0, ctx->w1, ctx->w2, ctx->w3, ctx->h, t);
 
       ctx->w0[0] = c0[0];
       ctx->w0[1] = c0[1];
@@ -577,9 +600,9 @@ DECLSPEC void sha1_update_64_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *
 }
 
 // main change in this function compared to OpenCL/inc_hash_sha1.cl is that
-// we call sha1_update_64_rar29 () and sometimes replace w[]
+// we call sha1_update_64_rar30 () and sometimes replace w[]
 
-DECLSPEC void sha1_update_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w, const int len)
+DECLSPEC void sha1_update_rar30 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w, const int len)
 {
   u32 w0[4];
   u32 w1[4];
@@ -641,7 +664,7 @@ DECLSPEC void sha1_update_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w, 
 
     u32 t[17] = { 0 };
 
-    sha1_update_64_rar29 (ctx, w0, w1, w2, w3, len - pos1, t);
+    sha1_update_64_rar30 (ctx, w0, w1, w2, w3, len - pos1, t);
 
 
     if ((diff + 63) >= len) break;
@@ -722,7 +745,7 @@ DECLSPEC void sha1_update_rar29 (PRIVATE_AS sha1_ctx_t *ctx, PRIVATE_AS u32 *w, 
   }
 }
 
-KERNEL_FQ KERNEL_FA void m23700_init (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
+KERNEL_FQ KERNEL_FA void m46700_init (KERN_ATTR_TMPS_HOOKS (rar30_tmp_t, rar30_hook_t))
 {
   /**
    * base
@@ -737,6 +760,10 @@ KERNEL_FQ KERNEL_FA void m23700_init (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
   tmps[gid].dgst[2] = SHA1M_C;
   tmps[gid].dgst[3] = SHA1M_D;
   tmps[gid].dgst[4] = SHA1M_E;
+
+  #ifdef RAR30_KERNEL_DATA
+  tmps[gid].rounds_done = 0;
+  #endif
 
   // store pass and salt in tmps:
 
@@ -790,7 +817,7 @@ KERNEL_FQ KERNEL_FA void m23700_init (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
   tmps[gid].iv[3] = 0;
 }
 
-KERNEL_FQ KERNEL_FA void m23700_loop (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
+KERNEL_FQ KERNEL_FA void m46700_loop (KERN_ATTR_TMPS_HOOKS (rar30_tmp_t, rar30_hook_t))
 {
   const u64 gid = get_global_id (0);
 
@@ -833,12 +860,11 @@ KERNEL_FQ KERNEL_FA void m23700_loop (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
 
   ctx_iv.len = LOOP_POS * p3;
 
-  sha1_update_rar29 (&ctx_iv, w, pw_salt_len);
+  sha1_update_rar30 (&ctx_iv, w, pw_salt_len);
 
   memcat8c_be (ctx_iv.w0, ctx_iv.w1, ctx_iv.w2, ctx_iv.w3, ctx_iv.len, hc_swap32_S (LOOP_POS), ctx_iv.h);
 
   ctx_iv.len += 3;
-
 
   // copy the context from ctx_iv to ctx:
 
@@ -885,7 +911,7 @@ KERNEL_FQ KERNEL_FA void m23700_loop (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
 
   for (u32 i = 0, j = (LOOP_POS + 1); i < 16383; i++, j++)
   {
-    sha1_update_rar29 (&ctx, w, pw_salt_len);
+    sha1_update_rar30 (&ctx, w, pw_salt_len);
 
     memcat8c_be (ctx.w0, ctx.w1, ctx.w2, ctx.w3, ctx.len, hc_swap32_S (j), ctx.h);
 
@@ -900,13 +926,69 @@ KERNEL_FQ KERNEL_FA void m23700_loop (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
 
   // only needed if pw_len > 28:
 
-  for (u32 i = 0; i < 66; i++) // unroll ?
+  for (u32 i = 0; i < 66; i++)
   {
     tmps[gid].w[i] = w[i];
   }
+
+  // A stop can end the loop launches early and still run comp, which must not take a key that is
+  // only partly derived.
+
+  #ifdef RAR30_KERNEL_DATA
+  tmps[gid].rounds_done = LOOP_POS + LOOP_CNT;
+  #endif
 }
 
-KERNEL_FQ KERNEL_FA void m23700_comp (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
+KERNEL_FQ KERNEL_FA void m46700_hook23 (KERN_ATTR_TMPS_HOOKS (rar30_tmp_t, rar30_hook_t))
+{
+  const u64 gid = get_global_id (0);
+
+  if (gid >= GID_CNT) return;
+
+  // For type=1 hashes (salt_len == 8): export key+IV for the CPU hook
+
+  if (salt_bufs[SALT_POS_HOST].salt_len == 8)
+  {
+    const int pw_len = pws[gid].pw_len;
+
+    if (pw_len == -1) return;
+
+    const u32 salt_len = 8;
+    const u32 pw_salt_len = pw_len + salt_len;
+    const u32 p3 = pw_salt_len + 3;
+
+    u32 h[5];
+
+    h[0] = tmps[gid].dgst[0];
+    h[1] = tmps[gid].dgst[1];
+    h[2] = tmps[gid].dgst[2];
+    h[3] = tmps[gid].dgst[3];
+    h[4] = tmps[gid].dgst[4];
+
+    u32 w0[4] = { 0x80000000, 0, 0, 0 };
+    u32 w1[4] = { 0, 0, 0, 0 };
+    u32 w2[4] = { 0, 0, 0, 0 };
+    // Finalize the SHA-1 to get the AES key: padding block with the bit length in the last word
+
+    u32 w3[4] = { 0, 0, 0, (ROUNDS * p3) * 8 };
+
+    sha1_transform (w0, w1, w2, w3, h);
+
+    hooks[gid].ukey[0] = hc_swap32_S (h[0]);
+    hooks[gid].ukey[1] = hc_swap32_S (h[1]);
+    hooks[gid].ukey[2] = hc_swap32_S (h[2]);
+    hooks[gid].ukey[3] = hc_swap32_S (h[3]);
+
+    hooks[gid].iv[0] = tmps[gid].iv[0];
+    hooks[gid].iv[1] = tmps[gid].iv[1];
+    hooks[gid].iv[2] = tmps[gid].iv[2];
+    hooks[gid].iv[3] = tmps[gid].iv[3];
+
+    hooks[gid].hook_success = 0;
+  }
+}
+
+KERNEL_FQ KERNEL_FA void m46700_comp (KERN_ATTR_TMPS_HOOKS (rar30_tmp_t, rar30_hook_t))
 {
   const u64 gid = get_global_id (0);
   const u64 lid = get_local_id (0);
@@ -930,6 +1012,10 @@ KERNEL_FQ KERNEL_FA void m23700_comp (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
   LOCAL_VK u32 s_te3[256];
   LOCAL_VK u32 s_te4[256];
 
+  #ifdef RAR30_KERNEL_DATA
+  LOCAL_VK u32 s_crc32tab[256];
+  #endif
+
   for (u32 i = lid; i < 256; i += lsz)
   {
     s_td0[i] = td0[i];
@@ -943,7 +1029,13 @@ KERNEL_FQ KERNEL_FA void m23700_comp (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
     s_te2[i] = te2[i];
     s_te3[i] = te3[i];
     s_te4[i] = te4[i];
+
+    #ifdef RAR30_KERNEL_DATA
+    s_crc32tab[i] = crc32tab[i];
+    #endif
   }
+
+  SYNC_THREADS ();
 
   #else
 
@@ -959,18 +1051,36 @@ KERNEL_FQ KERNEL_FA void m23700_comp (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
   CONSTANT_AS u32a *s_te3 = te3;
   CONSTANT_AS u32a *s_te4 = te4;
 
+  #ifdef RAR30_KERNEL_DATA
+  CONSTANT_AS u32a *s_crc32tab = crc32tab;
   #endif
 
-  LOCAL_VK u32 l_crc32tab[256];
-
-  for (int i = lid; i < 256; i += lsz)
-  {
-    l_crc32tab[i] = crc32tab[i];
-  }
-
-  SYNC_THREADS ();
+  #endif
 
   if (gid >= GID_CNT) return;
+
+  // Type=1 (file-level): verification was done by module_hook23 on CPU.
+  // The hook23 kernel already exported key+IV and the CPU hook set hook_success.
+  if (salt_bufs[SALT_POS_HOST].salt_len == 8)
+  {
+    if (hooks[gid].hook_success == 1)
+    {
+      const u32 r0 = 1;
+      const u32 r1 = 0;
+      const u32 r2 = 0;
+      const u32 r3 = 0;
+
+      #define il_pos 0
+
+      #ifdef KERNEL_STATIC
+      #include COMPARE_M
+      #endif
+
+      #undef il_pos
+    }
+
+    return;
+  }
 
   /**
    * base
@@ -1029,88 +1139,137 @@ KERNEL_FQ KERNEL_FA void m23700_comp (KERN_ATTR_TMPS_ESALT (rar3_tmp_t, rar3_t))
 
   AES128_set_decrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3, s_td0, s_td1, s_td2, s_td3);
 
-  const u32 pack_size   = esalt_bufs[DIGESTS_OFFSET_HOST].pack_size;
-  const u32 unpack_size = esalt_bufs[DIGESTS_OFFSET_HOST].unpack_size;
+  #ifdef RAR30_KERNEL_DATA
 
-  if (pack_size > unpack_size) // could be aligned
+  // A stored entry, verified here. Only the blocks that hold bytes of the file are decrypted and only
+  // those bytes summed: what RAR writes behind a stored file is not reliably zero.
+
+  if (salt_bufs[SALT_POS_HOST].salt_len == RAR30_SALT_LEN_KERNEL)
   {
-    if (pack_size >= 32) // otherwise IV...
+    if (tmps[gid].rounds_done != ROUNDS) return;
+
+    GLOBAL_AS const rar30_t *rar30 = (GLOBAL_AS const rar30_t *) esalt_bufs;
+
+    const u32 unpack_size = rar30[DIGESTS_OFFSET_HOST].unpack_size;
+
+    u32 chain[4];
+
+    chain[0] = hc_swap32_S (tmps[gid].iv[0]);
+    chain[1] = hc_swap32_S (tmps[gid].iv[1]);
+    chain[2] = hc_swap32_S (tmps[gid].iv[2]);
+    chain[3] = hc_swap32_S (tmps[gid].iv[3]);
+
+    u32 crc = 0xffffffff;
+
+    for (u32 off = 0; off < unpack_size; off += 16)
     {
-      const u32 pack_size_elements = pack_size / 4;
+      const u32 j = off / 4;
 
-      u32 last_block_encrypted[4];
+      u32 ct[4];
 
-      last_block_encrypted[0] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 4 + 0];
-      last_block_encrypted[1] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 4 + 1];
-      last_block_encrypted[2] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 4 + 2];
-      last_block_encrypted[3] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 4 + 3];
+      ct[0] = hc_swap32_S (rar30[DIGESTS_OFFSET_HOST].data[j + 0]);
+      ct[1] = hc_swap32_S (rar30[DIGESTS_OFFSET_HOST].data[j + 1]);
+      ct[2] = hc_swap32_S (rar30[DIGESTS_OFFSET_HOST].data[j + 2]);
+      ct[3] = hc_swap32_S (rar30[DIGESTS_OFFSET_HOST].data[j + 3]);
 
-      u32 last_block_decrypted[4];
+      u32 pt[4];
 
-      AES128_decrypt (ks, last_block_encrypted, last_block_decrypted, s_td0, s_td1, s_td2, s_td3, s_td4);
+      AES128_decrypt (ks, ct, pt, s_td0, s_td1, s_td2, s_td3, s_td4);
 
-      u32 last_block_iv[4];
+      pt[0] ^= chain[0];
+      pt[1] ^= chain[1];
+      pt[2] ^= chain[2];
+      pt[3] ^= chain[3];
 
-      last_block_iv[0] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 8 + 0];
-      last_block_iv[1] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 8 + 1];
-      last_block_iv[2] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 8 + 2];
-      last_block_iv[3] = esalt_bufs[DIGESTS_OFFSET_HOST].data[pack_size_elements - 8 + 3];
+      chain[0] = ct[0];
+      chain[1] = ct[1];
+      chain[2] = ct[2];
+      chain[3] = ct[3];
 
-      last_block_decrypted[0] ^= last_block_iv[0];
-      last_block_decrypted[1] ^= last_block_iv[1];
-      last_block_decrypted[2] ^= last_block_iv[2];
-      last_block_decrypted[3] ^= last_block_iv[3];
+      const u32 left = unpack_size - off;
 
-      if ((last_block_decrypted[3] & 0xff) != 0) return;
+      const u32 len = (left >= 16) ? 16 : left;
+
+      for (u32 i = 0; i < len; i++)
+      {
+        const u32 b = (pt[i / 4] >> (24 - ((i & 3) * 8))) & 0xff;
+
+        crc = (crc >> 8) ^ s_crc32tab[(crc ^ b) & 0xff];
+      }
     }
+
+    if ((crc ^ 0xffffffff) == rar30[DIGESTS_OFFSET_HOST].crc32)
+    {
+      const u32 r0 = 1;
+      const u32 r1 = 0;
+      const u32 r2 = 0;
+      const u32 r3 = 0;
+
+      #define il_pos 0
+
+      #ifdef KERNEL_STATIC
+      #include COMPARE_M
+      #endif
+
+      #undef il_pos
+    }
+
+    return;
   }
 
-  u32 iv[4];
+  #endif
 
-  iv[0] = tmps[gid].iv[0];
-  iv[1] = tmps[gid].iv[1];
-  iv[2] = tmps[gid].iv[2];
-  iv[3] = tmps[gid].iv[3];
+  // a volume line carries the 32 byte end header, whose second block decrypts to zero bytes when
+  // chained to the first, so it needs no IV
 
-  iv[0] = hc_swap32_S (iv[0]);
-  iv[1] = hc_swap32_S (iv[1]);
-  iv[2] = hc_swap32_S (iv[2]);
-  iv[3] = hc_swap32_S (iv[3]);
-
-  u32 data_left = unpack_size;
-
-  u32 crc32 = ~0;
-
-  for (u32 i = 0, j = 0; i < pack_size / 16; i += 1, j += 4)
+  if (salt_bufs[SALT_POS_HOST].salt_len == 40)
   {
     u32 data[4];
 
-    data[0] = esalt_bufs[DIGESTS_OFFSET_HOST].data[j + 0];
-    data[1] = esalt_bufs[DIGESTS_OFFSET_HOST].data[j + 1];
-    data[2] = esalt_bufs[DIGESTS_OFFSET_HOST].data[j + 2];
-    data[3] = esalt_bufs[DIGESTS_OFFSET_HOST].data[j + 3];
+    data[0] = salt_bufs[SALT_POS_HOST].salt_buf[6];
+    data[1] = salt_bufs[SALT_POS_HOST].salt_buf[7];
+    data[2] = salt_bufs[SALT_POS_HOST].salt_buf[8];
+    data[3] = salt_bufs[SALT_POS_HOST].salt_buf[9];
 
     u32 out[4];
 
     AES128_decrypt (ks, data, out, s_td0, s_td1, s_td2, s_td3, s_td4);
 
-    out[0] ^= iv[0];
-    out[1] ^= iv[1];
-    out[2] ^= iv[2];
-    out[3] ^= iv[3];
+    const u32 r0 = out[0] ^ salt_bufs[SALT_POS_HOST].salt_buf[2];
+    const u32 r1 = out[1] ^ salt_bufs[SALT_POS_HOST].salt_buf[3];
+    const u32 r2 = out[2] ^ salt_bufs[SALT_POS_HOST].salt_buf[4];
+    const u32 r3 = out[3] ^ salt_bufs[SALT_POS_HOST].salt_buf[5];
 
-    crc32 = round_crc32_16_S (crc32, out, data_left, l_crc32tab);
+    #define il_pos 0
 
-    iv[0] = data[0];
-    iv[1] = data[1];
-    iv[2] = data[2];
-    iv[3] = data[3];
+    #ifdef KERNEL_STATIC
+    #include COMPARE_M
+    #endif
 
-    data_left -= 16;
+    return;
   }
 
-  const u32 r0 = crc32;
-  const u32 r1 = 0;
+  u32 data[4];
+
+  data[0] = salt_bufs[SALT_POS_HOST].salt_buf[2];
+  data[1] = salt_bufs[SALT_POS_HOST].salt_buf[3];
+  data[2] = salt_bufs[SALT_POS_HOST].salt_buf[4];
+  data[3] = salt_bufs[SALT_POS_HOST].salt_buf[5];
+
+  u32 out[4];
+
+  AES128_decrypt (ks, data, out, s_td0, s_td1, s_td2, s_td3, s_td4);
+
+  u32 iv[2];
+
+  iv[0] = tmps[gid].iv[0];
+  iv[1] = tmps[gid].iv[1];
+
+  out[0] ^= hc_swap32_S (iv[0]);
+  out[1] ^= hc_swap32_S (iv[1]);
+
+  const u32 r0 = out[0];
+  const u32 r1 = out[1];
   const u32 r2 = 0;
   const u32 r3 = 0;
 

@@ -43,8 +43,8 @@ PR_MODE_CAP = {"test": 30, "fuzz": 20}
 # split it into shards balanced by a rough per-mode cost: the container and slow-KDF modes dominate,
 # 14600 most of all because it loops ~72 LUKS files. Anything unlisted costs 1.
 
-MINIMAL_MODES  = [0, 100, 110, 400, 500, 2600, 3000, 3200, 6211, 11600, 12500, 13711, 14200, 14511,
-                  14600, 14900, 15400, 15700, 20510, 22000, 29511, 33000, 33500, 34100]
+MINIMAL_MODES  = [0, 100, 110, 400, 500, 2600, 3000, 3200, 6211, 11600, 13711, 14200, 14511,
+                  14600, 14900, 15400, 15700, 20510, 22000, 29511, 33000, 33500, 34100, 46700]
 MINIMAL_WEIGHT = {14600: 12, 13711: 6, 3200: 4, 34100: 3, 29511: 3, 6211: 2, 14511: 2, 400: 2, 500: 2}
 MINIMAL_SHARDS = 6
 
