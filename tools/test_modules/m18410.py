@@ -45,6 +45,7 @@ def module_test_properties():
       },
       'optimized': None,
       'combined_length': None,
+      'association_parameters': [{"t": (1, 4)}],
     },
     'runtime': {'limit': 8},
   }
@@ -110,13 +111,22 @@ def hash_line(t, m, p, salt, iv, ct):
 
 def module_generate_hash(word, salt, t=None, m=None, p=None, salt_raw=None, iv=None, ct=None):
   if ct is None:
-    t = 3
-    m = 65536
-    p = 4
+    # A cost that was passed in wins over the draw. An association group needs one iteration count
+    # for all of its vectors, because hashcat refuses a list that mixes them. The memory and lane
+    # counts stay free, so such a group still covers salts of unequal parallelism in one launch.
 
-    if random_number(0, 1) == 1:
-      t = random_number(1, 4)
+    if t is None:
+      if random_number(0, 1) == 1:
+        t = random_number(1, 4)
+      else:
+        t = 3
+        m = 65536
+        p = 4
+
+    if p is None:
       p = random_number(1, 8)
+
+    if m is None:
       m = 8192 * p
 
     salt_raw = random_bytes(16)

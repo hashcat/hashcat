@@ -6238,7 +6238,13 @@ def edge_multi_group(ctx, width, opts, outfile, vectors, tmp):
       word_compare = word.hex().encode("ascii")
 
     if not ctx.no_salt and not same_salt:
-      key = (salt_len, salt)
+      # A mode that keeps its salt inside the hash line has no salt of its own in the vector, so
+      # every vector of it carried the same empty key and all but the first was dropped. That left
+      # the multi case with one hash and no run at all, which is why the association cells of such
+      # a mode reported no cells. The hash line tells those vectors apart, and two vectors with the
+      # same hash line are the same hash, which hashcat removes as a duplicate in any case.
+
+      key = (salt_len, salt) if salt else dig
 
       if key in salts_seen:
         continue
