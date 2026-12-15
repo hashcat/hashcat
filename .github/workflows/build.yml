@@ -201,15 +201,17 @@ jobs:
           # https://github.com/actions/checkout?tab=readme-ov-file#push-a-commit-using-the-built-in-token
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/hashcat-help.md
-          git add docs/hashcat-example-hashes.md
+
+          generated=(docs/hashcat-help.md docs/hashcat-example-hashes.md)
 
           # The workflow for a pull request is read from its merge with master, while the tree the
           # job builds is the pull request head, generate_docs.sh included. A head cut before the
           # manual page neither carries docs/hashcat.1 nor generates one.
           if [ -f docs/hashcat.1 ]; then
-            git add docs/hashcat.1
+            generated+=(docs/hashcat.1)
           fi
+
+          git add "${generated[@]}"
 
           if ! git diff --staged --quiet; then
             # The repository variable DOCS_BOT=manual holds the commit back, for a release that
@@ -219,31 +221,69 @@ jobs:
               git diff --staged | cat
             elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
               if [ "$GITHUB_REF_NAME" = "master" ]; then
-                git commit -m "Automatically updated docs/hashcat-help.md or docs/hashcat-example-hashes.md (by Github Action)"
+                subject="Automatically updated docs/hashcat-help.md or docs/hashcat-example-hashes.md (by Github Action)"
+
+                # The checkout is given the branch rather than the commit, so the tree we built is
+                # the tip of master when the job started, which can be newer than GITHUB_SHA.
+                built=$(git rev-parse HEAD)
+
+                git commit -m "$subject"
+
+                ours=$(git rev-parse HEAD)
 
                 # Several commits can land on master close together, each starting a Build that
                 # regenerates and pushes these docs, so this push can be rejected as a non fast
-                # forward. Rebase our docs only commit onto the latest master and retry. If a
-                # concurrent run already pushed the docs the rebase finds nothing to replay and we
-                # stop, since that run has them. Five attempts absorb the race seen in practice, so
-                # if none of them land the push is failing for another reason (the token lost write
-                # access, say), and the step exits 1 to surface that rather than let the docs go
-                # stale with no run showing it.
+                # forward. A rebase onto the latest master would conflict wherever a concurrent run
+                # added the same rows. The files are generated whole, so we put ours on the latest
+                # master instead and commit them again.
+                #
+                # That is only right while master has the sources we built. A later commit that
+                # changed them started a Build of its own, so we leave the docs to that run. These
+                # pathspecs are the paths under on: push: above, so a change to one list needs the
+                # same change to the other.
+                #
+                # Five attempts absorb the race seen in practice, so if none of them land the push is
+                # failing for another reason (the token lost write access, say), and the step exits 1
+                # to surface that rather than let the docs go stale with no run showing it.
+                sources=(
+                  ':(glob)OpenCL/**/*.h'
+                  ':(glob)OpenCL/**/*.cl'
+                  ':(glob)deps/**'
+                  ':(glob)include/**/*.h'
+                  ':(glob)src/**/*.c'
+                  ':(glob)src/**/*.h'
+                  ':(glob)src/**/*.m'
+                  ':(glob)src/**/*.mk'
+                  'tools/test_package.sh'
+                  ':(glob)**/Makefile'
+                  '.github/workflows/build.yml'
+                  '.github/workflows/generate_docs.sh'
+                  '.github/workflows/hashcat-example-hashes_machine-readable2md.py'
+                  '.github/workflows/hashcat-help2man.py'
+                )
+
                 pushed=0
                 for attempt in 1 2 3 4 5; do
                   if git push origin "HEAD:$GITHUB_REF_NAME"; then
                     pushed=1
                     break
                   fi
-                  echo "push rejected on attempt $attempt, rebasing onto the latest $GITHUB_REF_NAME"
+                  echo "push rejected on attempt $attempt, fetching the latest $GITHUB_REF_NAME"
                   git fetch origin "$GITHUB_REF_NAME"
-                  if ! git rebase "origin/$GITHUB_REF_NAME"; then
-                    git rebase --abort
-                    git reset --hard "origin/$GITHUB_REF_NAME"
+                  if git diff --quiet "$built" "origin/$GITHUB_REF_NAME" -- "${sources[@]}"; then
+                    git reset -q --hard "origin/$GITHUB_REF_NAME"
+                    git checkout "$ours" -- "${generated[@]}"
+                  else
+                    echo "$GITHUB_REF_NAME has sources newer than $built, so the docs are left to the Build they started"
+                    pushed=1
+                    break
+                  fi
+                  if git diff --staged --quiet; then
                     echo "docs already current after a concurrent run, nothing to push"
                     pushed=1
                     break
                   fi
+                  git commit -m "$subject"
                   sleep $(( (RANDOM % 5) + 2 ))
                 done
                 if [ "$pushed" = 0 ]; then
