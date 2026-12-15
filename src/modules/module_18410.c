@@ -77,6 +77,21 @@ static u64 module_esalt_size (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE
   return esalt_size;
 }
 
+// m18410_comp inflates the decrypted package prefix to look for the stored mimetype, and
+// TINFL_FLAG_FLUSH_WINDOW makes its output buffer the decoder's window, so that buffer is one
+// deflate dictionary wide. CUDA reports 45336 bytes of private memory per work item for the kernel,
+// where an argon2 comp kernel that only compares a digest holds 272. The runtime reserves that for
+// every resident thread at the first launch of the kernel, so the argon2 blocks cannot be given the
+// whole card. 48 KiB covers the window, the decoder state, the 512 byte plaintext and the key
+// schedule.
+
+#define ODF_SPILL_BYTES_PER_ITEM 49152
+
+static char *module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra, const backend_ctx_t *backend_ctx, MAYBE_UNUSED const hashes_t *hashes, const u32 device_id, const u32 kernel_accel_user)
+{
+  return argon2_module_extra_tuningdb_block_spill (hashconfig, user_options, user_options_extra, backend_ctx, hashes, device_id, kernel_accel_user, ODF_SPILL_BYTES_PER_ITEM);
+}
+
 static u64 module_tmp_size (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
   const u64 tmp_size = (const u64) 4;
@@ -298,7 +313,7 @@ void module_init (module_ctx_t *module_ctx)
   module_ctx->module_benchmark_cost          = argon2_module_benchmark_cost;
   module_ctx->module_esalt_size              = module_esalt_size;
   module_ctx->module_extra_buffer_size       = argon2_module_extra_buffer_size;
-  module_ctx->module_extra_tuningdb_block    = argon2_module_extra_tuningdb_block;
+  module_ctx->module_extra_tuningdb_block    = module_extra_tuningdb_block;
   module_ctx->module_hash_decode             = module_hash_decode;
   module_ctx->module_hash_decode_postprocess = module_hash_decode_postprocess;
   module_ctx->module_hash_encode             = module_hash_encode;

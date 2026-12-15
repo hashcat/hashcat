@@ -57,7 +57,30 @@ u64 get_selftest_memory_block_count (MAYBE_UNUSED const hashconfig_t *hashconfig
   return merged_options_st->argon2_options.memory_block_count;
 }
 
+// The work items the device keeps resident at once, which is what the runtime sizes its spill
+// scratch for. It does not size it from the grid it is launched with: backend.c measured the scratch
+// of a PKZIP launch flat across a fiftyfold change in launch size, see the comment on size_spilling
+// there. Only CUDA and HIP report threads per processor, and the widest workgroup is the closest
+// bound anywhere else, which is the figure scrypt uses for the same purpose.
+
+static u64 argon2_device_residency (const hc_device_param_t *device_param)
+{
+  const u64 threads = (device_param->device_processor_threads > 0) ? (u64) device_param->device_processor_threads : (u64) device_param->device_maxworkgroup_size;
+
+  const u64 residency = (u64) device_param->device_processors * threads;
+
+  return residency;
+}
+
 char *argon2_module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra, const backend_ctx_t *backend_ctx, MAYBE_UNUSED const hashes_t *hashes, const u32 device_id, const u32 kernel_accel_user)
+{
+  return argon2_module_extra_tuningdb_block_spill (hashconfig, user_options, user_options_extra, backend_ctx, hashes, device_id, kernel_accel_user, ARGON2_SPILL_BYTES_PER_ITEM);
+}
+
+// A mode whose kernels hold more private memory than a plain argon2 mode's says so here, because the
+// scratch the runtime reserves for it comes off the memory the blocks can have.
+
+char *argon2_module_extra_tuningdb_block_spill (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra, const backend_ctx_t *backend_ctx, MAYBE_UNUSED const hashes_t *hashes, const u32 device_id, const u32 kernel_accel_user, const u64 spill_bytes_per_item)
 {
   hc_device_param_t *device_param = &backend_ctx->devices_param[device_id];
 
@@ -71,11 +94,9 @@ char *argon2_module_extra_tuningdb_block (MAYBE_UNUSED const hashconfig_t *hashc
 
   const u32 device_processors = device_param->device_processors;
 
-  const u32 device_maxworkgroup_size = device_param->device_maxworkgroup_size;
-
   const u64 fixed_mem = (256 * 1024 * 1024); // some storage we need for pws[], tmps[], and others. Is around 72MiB in reality.
 
-  const u64 spill_mem = 2048ULL * device_processors * device_maxworkgroup_size; // 1600 according to ptxas
+  const u64 spill_mem = spill_bytes_per_item * argon2_device_residency (device_param);
 
   const u64 usable_mem = MIN (device_param->device_available_mem, (device_param->device_maxmem_alloc * 4));
 
