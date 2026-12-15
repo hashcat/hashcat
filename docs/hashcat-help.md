@@ -144,6 +144,7 @@ Usage: hashcat [options]... hash|hashfile|hccapxfile [dictionary|mask|directory]
      --increment-min             | Num  | Start mask incrementing at X                     | --increment-min=4
      --increment-max             | Num  | Stop mask incrementing at X                      | --increment-max=8
  -S, --slow-candidates           |      | Enable slower but advanced candidate generators  |
+     --reject-masks              | Str  | Reject -S candidates a finished mask has tried   | --reject-masks=done.hcmask
      --bypass-delay              | Num  | Seconds delay between checking bypass threshold  | --bypass-delay=5
      --bypass-threshold          | Num  | Minimum amount of founds to avoid being bypassed | --bypass-threshold=5
      --bypass-eta                | Num  | Bypass queue items estimated longer (seconds)    | --bypass-eta=3600
