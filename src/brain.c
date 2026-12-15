@@ -18,7 +18,6 @@
 #include "path.h"
 #include "hashes.h"
 #include "event.h"
-#include "memory.h"
 #include "interface.h"
 #include "module_options.h"
 #include "mpsp.h"
