@@ -159,6 +159,7 @@ int user_options_init (hashcat_ctx_t *hashcat_ctx)
   user_options->potfile_path               = NULL;
   user_options->progress_only              = PROGRESS_ONLY;
   user_options->quiet                      = QUIET;
+  user_options->reject_masks               = NULL;
   user_options->remove                     = REMOVE;
   user_options->remove_timer               = REMOVE_TIMER;
   user_options->restore_enable             = RESTORE_ENABLE;
@@ -406,6 +407,7 @@ int user_options_getopt (hashcat_ctx_t *hashcat_ctx, int argc, char **argv)
                                           user_options->remove_timer_chgd         = true;                            break;
       case IDX_POTFILE_DISABLE:           user_options->potfile                   = false;                           break;
       case IDX_POTFILE_PATH:              user_options->potfile_path              = optarg;                          break;
+      case IDX_REJECT_MASKS:              user_options->reject_masks              = optarg;                          break;
       case IDX_DEBUG_MODE:                user_options->debug_mode                = hc_strtoul (optarg, NULL, 10);   break;
       case IDX_DEBUG_FILE:                user_options->debug_file                = optarg;                          break;
       case IDX_ENCODING_FROM:             user_options->encoding_from             = optarg;                          break;
@@ -3714,6 +3716,7 @@ void user_options_logger (hashcat_ctx_t *hashcat_ctx)
   logfile_top_string (user_options->outfile);
   logfile_top_string (user_options->outfile_check_dir);
   logfile_top_string (user_options->potfile_path);
+  logfile_top_string (user_options->reject_masks);
   logfile_top_string (user_options->restore_file_path);
   logfile_top_string (user_options->rp_files[0]);
   logfile_top_string (user_options->rp_gen_func_sel);

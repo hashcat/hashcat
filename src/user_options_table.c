@@ -1107,6 +1107,17 @@ static const option_rule_t option_rules[OPTION_COUNT] =
     .actions      = ACT_SESSION,
   },
 
+  // Only a slow candidate generator builds each candidate on the host, where it can be held against
+  // a mask before the device or the brain sees it.
+
+  [OPT_REJECT_MASKS] =
+  {
+    .type         = OPTION_TYPE_STR,
+    .flags        = OPTION_FLAG_NONEMPTY,
+    .actions      = ACT_CRACK,
+    .requires     = { OPT_SLOW_CANDIDATES },
+  },
+
   // The two file form of an association attack pairs the hash file with the wordlist by line number,
   // so taking the cracked lines out of the hash file would pair every later line with the wrong word.
 
@@ -2532,6 +2543,7 @@ static u32 table_struct_given (const user_options_t *user_options, const option_
     case OPT_PROFILE_DIR:               count = (uo->profile_dir               != NULL);  *arg   = uo->profile_dir;                           break;
     case OPT_PROGRESS_ONLY:             count = (uo->progress_only             == true);                                                      break;
     case OPT_QUIET:                     count = (uo->quiet                     == true);                                                      break;
+    case OPT_REJECT_MASKS:              count = (uo->reject_masks              != NULL);  *arg   = uo->reject_masks;                          break;
     case OPT_REMOVE:                    count = (uo->remove                    == true);                                                      break;
     case OPT_REMOVE_TIMER:              count = ((uo->remove_timer_chgd == true) || (uo->remove_timer != REMOVE_TIMER));  *value = uo->remove_timer;                          break;
     case OPT_RESTORE_DISABLE:           count = (uo->restore_enable            == false);                                                     break;

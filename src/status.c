@@ -2277,6 +2277,13 @@ u64 status_get_brain_rejects_hashes (const hashcat_ctx_t *hashcat_ctx)
 }
 #endif
 
+u64 status_get_mask_rejects (const hashcat_ctx_t *hashcat_ctx)
+{
+  const status_ctx_t *status_ctx = hashcat_ctx->status_ctx;
+
+  return status_ctx->mask_rejects;
+}
+
 double status_get_progress_rejected_percent (const hashcat_ctx_t *hashcat_ctx)
 {
   // The status line prints this percentage next to the fraction it belongs to, and that fraction is
@@ -4352,6 +4359,8 @@ void status_progress_reset (hashcat_ctx_t *hashcat_ctx)
   status_ctx->brain_rejects_attacks = 0;
   status_ctx->brain_rejects_hashes  = 0;
   #endif
+
+  status_ctx->mask_rejects = 0;
 }
 
 int status_ctx_init (hashcat_ctx_t *hashcat_ctx)
