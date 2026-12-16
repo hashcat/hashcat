@@ -197,6 +197,14 @@ KERNEL_FQ KERNEL_FA void m47200_comp (KERN_ATTR_TMPS_ESALT (wdsec_tmp_t, wdsec_t
   }
   else
   {
+    // Intel's GPU compiler gets this loop wrong once it unrolls it. The last four key words keep
+    // the low 16 bits of their digest word in place of the swapped ones, so the key is wrong and a
+    // correct password is never recovered. hc_swap32_S () is right elsewhere on the same device
+    // and the other bridges reorder whole words without swapping bytes, so only this loop needs it.
+
+    #if defined IS_INTEL_SDK && defined IS_GPU
+    #pragma unroll 1
+    #endif
     for (u32 i = 0; i < 8; i++) key[i] = hc_swap32_S (h[7 - i]);
   }
 
