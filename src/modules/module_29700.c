@@ -629,9 +629,9 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
     *ptr_data = '*';
     ptr_data++;
 
-    snprintf (ptr_data, 3, "%u", keyfile_len * 2);
+    const int line_left = line_size - (int) (ptr_data - line_buf);
 
-    ptr_data += 2;
+    ptr_data += snprintf (ptr_data, line_left, "%u", keyfile_len * 2);
 
     *ptr_data = '*';
     ptr_data++;
