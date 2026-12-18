@@ -1,9 +1,9 @@
 Where this code came from
 =========================
 
-This directory holds the PPMd var.H codec that -m 23800 uses for the PPM coding path of a RAR3 stream.
-None of it was written for hashcat. Every file is copied unchanged from a public domain distribution,
-and this file records which one so the claim can be checked with a diff.
+This directory holds the PPMd var.H codec that -m 23800 and -m 46700 use for the PPM coding path of a
+RAR3 stream. None of it was written for hashcat. Every file is copied unchanged from a public domain
+distribution, and this file records which one so the claim can be checked with a diff.
 
 
 The files
@@ -41,4 +41,5 @@ byte exact against Shkarin's own program at model orders 2 to 16 and 1 to 16 MiB
   https://compression.ru/ds/ppmdh.rar
   sha256 c07b244f3a5d59f45417b4684f2877678ebd8c66376e24e41444e813d865d174
 
-This is the codec, not RAR3. The escape protocol RAR3 wraps it in is hashcat's own, in rar3_decode.c.
+This is the codec, not RAR3. The escape protocol RAR3 wraps it in is hashcat's own, in rar3_decode.c
+for -m 23800 and in rar_30_unpack.c for -m 46700.
