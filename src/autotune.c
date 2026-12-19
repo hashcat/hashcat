@@ -1577,8 +1577,8 @@ static void autotune3 (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_par
   const bool room = (device_param->extra_buffer_size == 0) && ((hashconfig->opts_type & OPTS_TYPE_THREAD_MULTI_DISABLE) == 0) && (hashconfig->bridge_type == BRIDGE_TYPE_NONE);
 
   // An accel that -n or a tuning db row fixed, with accel_min equal to accel_max, takes no room and
-  // stays as it is. 23700's row asks for accel 6, which runs 11 ms launches at 64 threads, and the
-  // room took it to 128 ms launches at 54 percent of its speed.
+  // stays as it is. The row of the former mode 23700 asked for accel 6, which ran 11 ms launches at
+  // 64 threads, and the room took it to 128 ms launches at 54 percent of its speed.
 
   const bool accel_fixed = (accel_min == accel_max);
 
