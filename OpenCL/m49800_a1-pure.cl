@@ -10,8 +10,6 @@
 #include M2S(INCLUDE_PATH/inc_types.h)
 #include M2S(INCLUDE_PATH/inc_platform.cl)
 #include M2S(INCLUDE_PATH/inc_common.cl)
-#include M2S(INCLUDE_PATH/inc_rp.h)
-#include M2S(INCLUDE_PATH/inc_rp.cl)
 #include M2S(INCLUDE_PATH/inc_scalar.cl)
 #include M2S(INCLUDE_PATH/inc_hash_sha256.cl)
 #endif
@@ -254,7 +252,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   x[7] = opad[7];
 }
 
-KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_RULES ())
+KERNEL_FQ KERNEL_FA void m49800_mxx (KERN_ATTR_BASIC ())
 {
   const u64 lid = get_local_id (0);
   const u64 gid = get_global_id (0);
@@ -265,17 +263,26 @@ KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_RULES ())
 
   sha256_hmac_init_global_swap (&ctx_mac, salt_bufs[SALT_POS_HOST].salt_buf, salt_bufs[SALT_POS_HOST].salt_len);
 
-  COPY_PW (pws[gid]);
+  const u32 pw_len = pws[gid].pw_len;
+
+  u32 w[64] = { 0 };
+
+  for (u32 i = 0, idx = 0; i < pw_len; i += 4, idx += 1)
+  {
+    w[idx] = hc_swap32_S (pws[gid].i[idx]);
+  }
 
   for (u32 il_pos = 0; il_pos < IL_CNT; il_pos++)
   {
-    pw_t tmp = PASTE_PW;
+    u32 c[64];
 
-    tmp.pw_len = apply_rules (rules_buf[il_pos].cmds, tmp.i, tmp.pw_len);
+    const u32 c_len = combs_assemble_1x64_be_S (combs_buf, il_pos, COMBS_MODE, w, pw_len, c);
+
+    if (c_len > 256) continue;
 
     sha256_ctx_t ctx_pw = ctx_mac.ipad;
 
-    sha256_update_swap (&ctx_pw, tmp.i, tmp.pw_len);
+    sha256_update (&ctx_pw, c, c_len);
 
     // Each counter is one byte at pos in the last block. The 0x80 follows it,
     // and the length fits too if pos < 55.
@@ -307,7 +314,7 @@ KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_RULES ())
   }
 }
 
-KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_RULES ())
+KERNEL_FQ KERNEL_FA void m49800_sxx (KERN_ATTR_BASIC ())
 {
   const u64 lid = get_local_id (0);
   const u64 gid = get_global_id (0);
@@ -326,17 +333,26 @@ KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_RULES ())
 
   sha256_hmac_init_global_swap (&ctx_mac, salt_bufs[SALT_POS_HOST].salt_buf, salt_bufs[SALT_POS_HOST].salt_len);
 
-  COPY_PW (pws[gid]);
+  const u32 pw_len = pws[gid].pw_len;
+
+  u32 w[64] = { 0 };
+
+  for (u32 i = 0, idx = 0; i < pw_len; i += 4, idx += 1)
+  {
+    w[idx] = hc_swap32_S (pws[gid].i[idx]);
+  }
 
   for (u32 il_pos = 0; il_pos < IL_CNT; il_pos++)
   {
-    pw_t tmp = PASTE_PW;
+    u32 c[64];
 
-    tmp.pw_len = apply_rules (rules_buf[il_pos].cmds, tmp.i, tmp.pw_len);
+    const u32 c_len = combs_assemble_1x64_be_S (combs_buf, il_pos, COMBS_MODE, w, pw_len, c);
+
+    if (c_len > 256) continue;
 
     sha256_ctx_t ctx_pw = ctx_mac.ipad;
 
-    sha256_update_swap (&ctx_pw, tmp.i, tmp.pw_len);
+    sha256_update (&ctx_pw, c, c_len);
 
     // Each counter is one byte at pos in the last block. The 0x80 follows it,
     // and the length fits too if pos < 55.

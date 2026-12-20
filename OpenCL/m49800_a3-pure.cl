@@ -3,28 +3,28 @@
  * License.....: MIT
  */
 
-//#define NEW_SIMD_CODE
+#define NEW_SIMD_CODE
 
 #ifdef KERNEL_STATIC
 #include M2S(INCLUDE_PATH/inc_vendor.h)
 #include M2S(INCLUDE_PATH/inc_types.h)
 #include M2S(INCLUDE_PATH/inc_platform.cl)
 #include M2S(INCLUDE_PATH/inc_common.cl)
-#include M2S(INCLUDE_PATH/inc_scalar.cl)
+#include M2S(INCLUDE_PATH/inc_simd.cl)
 #include M2S(INCLUDE_PATH/inc_hash_sha256.cl)
 #endif
 
 // Candidate x at one counter: the seed HMAC keyed with the MAC pair,
 // then the KDF HMAC keyed with the seed
 
-DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS const u32 *mac_opad, const u32 counter, PRIVATE_AS u32 *x)
+DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_vector_t *ctx_pw, PRIVATE_AS const u32 *mac_opad, const u32 counter, PRIVATE_AS u32x *x)
 {
   const u32 pos = ctx_pw->len & 63;
 
-  u32 w0[4];
-  u32 w1[4];
-  u32 w2[4];
-  u32 w3[4];
+  u32x w0[4];
+  u32x w1[4];
+  u32x w2[4];
+  u32x w3[4];
 
   w0[0] = ctx_pw->w0[0];
   w0[1] = ctx_pw->w0[1];
@@ -51,12 +51,12 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
 
   const u32 counter_x4 = counter * 0x01010101;
 
-  append_helper_1x4_S (w0, ((pos16 == 0) ? counter_x4 : 0), counter_mark);
-  append_helper_1x4_S (w1, ((pos16 == 1) ? counter_x4 : 0), counter_mark);
-  append_helper_1x4_S (w2, ((pos16 == 2) ? counter_x4 : 0), counter_mark);
-  append_helper_1x4_S (w3, ((pos16 == 3) ? counter_x4 : 0), counter_mark);
+  append_helper_1x4 (w0, ((pos16 == 0) ? counter_x4 : 0), counter_mark);
+  append_helper_1x4 (w1, ((pos16 == 1) ? counter_x4 : 0), counter_mark);
+  append_helper_1x4 (w2, ((pos16 == 2) ? counter_x4 : 0), counter_mark);
+  append_helper_1x4 (w3, ((pos16 == 3) ? counter_x4 : 0), counter_mark);
 
-  u32 inner[8];
+  u32x inner[8];
 
   inner[0] = ctx_pw->h[0];
   inner[1] = ctx_pw->h[1];
@@ -67,7 +67,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   inner[6] = ctx_pw->h[6];
   inner[7] = ctx_pw->h[7];
 
-  sha256_transform (w0, w1, w2, w3, inner);
+  sha256_transform_vector (w0, w1, w2, w3, inner);
 
   if (pos >= 55)
   {
@@ -90,7 +90,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
     w3[2] = 0;
     w3[3] = bit_len;
 
-    sha256_transform (w0, w1, w2, w3, inner);
+    sha256_transform_vector (w0, w1, w2, w3, inner);
   }
 
   w0[0] = inner[0];
@@ -110,7 +110,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0;
   w3[3] = (64 + 32) * 8;
 
-  u32 seed[8];
+  u32x seed[8];
 
   seed[0] = mac_opad[0];
   seed[1] = mac_opad[1];
@@ -121,7 +121,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   seed[6] = mac_opad[6];
   seed[7] = mac_opad[7];
 
-  sha256_transform (w0, w1, w2, w3, seed);
+  sha256_transform_vector (w0, w1, w2, w3, seed);
 
   w0[0] = seed[0] ^ 0x36363636;
   w0[1] = seed[1] ^ 0x36363636;
@@ -140,7 +140,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0x36363636;
   w3[3] = 0x36363636;
 
-  u32 ipad[8];
+  u32x ipad[8];
 
   ipad[0] = SHA256M_A;
   ipad[1] = SHA256M_B;
@@ -151,7 +151,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   ipad[6] = SHA256M_G;
   ipad[7] = SHA256M_H;
 
-  sha256_transform (w0, w1, w2, w3, ipad);
+  sha256_transform_vector (w0, w1, w2, w3, ipad);
 
   w0[0] = seed[0] ^ 0x5c5c5c5c;
   w0[1] = seed[1] ^ 0x5c5c5c5c;
@@ -170,7 +170,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0x5c5c5c5c;
   w3[3] = 0x5c5c5c5c;
 
-  u32 opad[8];
+  u32x opad[8];
 
   opad[0] = SHA256M_A;
   opad[1] = SHA256M_B;
@@ -181,7 +181,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   opad[6] = SHA256M_G;
   opad[7] = SHA256M_H;
 
-  sha256_transform (w0, w1, w2, w3, opad);
+  sha256_transform_vector (w0, w1, w2, w3, opad);
 
   // KDF message: le16 (1) . "SAE Hunting and Pecking" . P-256 prime . le16 (256), then its padding
 
@@ -202,7 +202,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0xff000180;
   w3[3] = 0x00000000;
 
-  sha256_transform (w0, w1, w2, w3, ipad);
+  sha256_transform_vector (w0, w1, w2, w3, ipad);
 
   w0[0] = 0;
   w0[1] = 0;
@@ -221,7 +221,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0;
   w3[3] = (64 + 59) * 8;
 
-  sha256_transform (w0, w1, w2, w3, ipad);
+  sha256_transform_vector (w0, w1, w2, w3, ipad);
 
   w0[0] = ipad[0];
   w0[1] = ipad[1];
@@ -240,7 +240,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   w3[2] = 0;
   w3[3] = (64 + 32) * 8;
 
-  sha256_transform (w0, w1, w2, w3, opad);
+  sha256_transform_vector (w0, w1, w2, w3, opad);
 
   x[0] = opad[0];
   x[1] = opad[1];
@@ -252,7 +252,7 @@ DECLSPEC void sae_candidate_x (PRIVATE_AS const sha256_ctx_t *ctx_pw, PRIVATE_AS
   x[7] = opad[7];
 }
 
-KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_BASIC ())
+KERNEL_FQ KERNEL_FA void m49800_mxx (KERN_ATTR_VECTOR ())
 {
   const u64 lid = get_local_id (0);
   const u64 gid = get_global_id (0);
@@ -265,24 +265,28 @@ KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_BASIC ())
 
   const u32 pw_len = pws[gid].pw_len;
 
-  u32 w[64] = { 0 };
+  u32x w[64] = { 0 };
 
   for (u32 i = 0, idx = 0; i < pw_len; i += 4, idx += 1)
   {
-    w[idx] = hc_swap32_S (pws[gid].i[idx]);
+    w[idx] = pws[gid].i[idx];
   }
 
-  for (u32 il_pos = 0; il_pos < IL_CNT; il_pos++)
+  const u32x w0l = w[0];
+
+  for (u32 il_pos = 0; il_pos < IL_CNT; il_pos += VECT_SIZE)
   {
-    u32 c[64];
+    const u32x w0r = words_buf_r[il_pos / VECT_SIZE];
 
-    const u32 c_len = combs_assemble_1x64_be_S (combs_buf, il_pos, COMBS_MODE, w, pw_len, c);
+    const u32x w0lr = w0l | w0r;
 
-    if (c_len > 256) continue;
+    w[0] = w0lr;
 
-    sha256_ctx_t ctx_pw = ctx_mac.ipad;
+    sha256_ctx_vector_t ctx_pw;
 
-    sha256_update (&ctx_pw, c, c_len);
+    sha256_init_vector_from_scalar (&ctx_pw, &ctx_mac.ipad);
+
+    sha256_update_vector (&ctx_pw, w, pw_len);
 
     // Each counter is one byte at pos in the last block. The 0x80 follows it,
     // and the length fits too if pos < 55.
@@ -291,7 +295,7 @@ KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_BASIC ())
 
     const u32 bit_len = (ctx_pw.len + 1) * 8;
 
-    if (pos < 63) append_0x80_4x4_S (ctx_pw.w0, ctx_pw.w1, ctx_pw.w2, ctx_pw.w3, (pos + 1) ^ 3);
+    if (pos < 63) append_0x80_4x4 (ctx_pw.w0, ctx_pw.w1, ctx_pw.w2, ctx_pw.w3, (pos + 1) ^ 3);
 
     if (pos < 55) ctx_pw.w3[3] = bit_len;
 
@@ -300,21 +304,21 @@ KERNEL_FQ KERNEL_FA void m50000_mxx (KERN_ATTR_BASIC ())
 
     for (u32 counter = 1; counter <= 40; counter++)
     {
-      u32 x[8];
+      u32x x[8];
 
       sae_candidate_x (&ctx_pw, ctx_mac.opad.h, counter, x);
 
-      const u32 r0 = x[DGST_R0];
-      const u32 r1 = x[DGST_R1];
-      const u32 r2 = x[DGST_R2];
-      const u32 r3 = x[DGST_R3];
+      const u32x r0 = x[DGST_R0];
+      const u32x r1 = x[DGST_R1];
+      const u32x r2 = x[DGST_R2];
+      const u32x r3 = x[DGST_R3];
 
-      COMPARE_M_SCALAR (r0, r1, r2, r3);
+      COMPARE_M_SIMD (r0, r1, r2, r3);
     }
   }
 }
 
-KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_BASIC ())
+KERNEL_FQ KERNEL_FA void m49800_sxx (KERN_ATTR_VECTOR ())
 {
   const u64 lid = get_local_id (0);
   const u64 gid = get_global_id (0);
@@ -335,24 +339,28 @@ KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_BASIC ())
 
   const u32 pw_len = pws[gid].pw_len;
 
-  u32 w[64] = { 0 };
+  u32x w[64] = { 0 };
 
   for (u32 i = 0, idx = 0; i < pw_len; i += 4, idx += 1)
   {
-    w[idx] = hc_swap32_S (pws[gid].i[idx]);
+    w[idx] = pws[gid].i[idx];
   }
 
-  for (u32 il_pos = 0; il_pos < IL_CNT; il_pos++)
+  const u32x w0l = w[0];
+
+  for (u32 il_pos = 0; il_pos < IL_CNT; il_pos += VECT_SIZE)
   {
-    u32 c[64];
+    const u32x w0r = words_buf_r[il_pos / VECT_SIZE];
 
-    const u32 c_len = combs_assemble_1x64_be_S (combs_buf, il_pos, COMBS_MODE, w, pw_len, c);
+    const u32x w0lr = w0l | w0r;
 
-    if (c_len > 256) continue;
+    w[0] = w0lr;
 
-    sha256_ctx_t ctx_pw = ctx_mac.ipad;
+    sha256_ctx_vector_t ctx_pw;
 
-    sha256_update (&ctx_pw, c, c_len);
+    sha256_init_vector_from_scalar (&ctx_pw, &ctx_mac.ipad);
+
+    sha256_update_vector (&ctx_pw, w, pw_len);
 
     // Each counter is one byte at pos in the last block. The 0x80 follows it,
     // and the length fits too if pos < 55.
@@ -361,7 +369,7 @@ KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_BASIC ())
 
     const u32 bit_len = (ctx_pw.len + 1) * 8;
 
-    if (pos < 63) append_0x80_4x4_S (ctx_pw.w0, ctx_pw.w1, ctx_pw.w2, ctx_pw.w3, (pos + 1) ^ 3);
+    if (pos < 63) append_0x80_4x4 (ctx_pw.w0, ctx_pw.w1, ctx_pw.w2, ctx_pw.w3, (pos + 1) ^ 3);
 
     if (pos < 55) ctx_pw.w3[3] = bit_len;
 
@@ -370,16 +378,16 @@ KERNEL_FQ KERNEL_FA void m50000_sxx (KERN_ATTR_BASIC ())
 
     for (u32 counter = 1; counter <= 40; counter++)
     {
-      u32 x[8];
+      u32x x[8];
 
       sae_candidate_x (&ctx_pw, ctx_mac.opad.h, counter, x);
 
-      const u32 r0 = x[DGST_R0];
-      const u32 r1 = x[DGST_R1];
-      const u32 r2 = x[DGST_R2];
-      const u32 r3 = x[DGST_R3];
+      const u32x r0 = x[DGST_R0];
+      const u32x r1 = x[DGST_R1];
+      const u32x r2 = x[DGST_R2];
+      const u32x r3 = x[DGST_R3];
 
-      COMPARE_S_SCALAR (r0, r1, r2, r3);
+      COMPARE_S_SIMD (r0, r1, r2, r3);
     }
   }
 }
