@@ -1434,8 +1434,6 @@ static int outer_loop (hashcat_ctx_t *hashcat_ctx, const int iteration)
    * load hashes, stage 2, remove duplicates, build base structure
    */
 
-  hashes->hashes_cnt_orig = hashes->hashes_cnt;
-
   if (hashes_init_stage2 (hashcat_ctx) == -1)
   {
     outer_loop_destroy (hashcat_ctx);

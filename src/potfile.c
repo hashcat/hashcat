@@ -18,6 +18,9 @@
 #include "path.h"
 #include "potfile.h"
 #include "status_rc.h"
+#include "memchr.h"
+#include "system.h"
+#include "thread.h"
 
 static const char MASKED_PLAIN[] = "[notfound]";
 
@@ -630,6 +633,501 @@ static void potfile_clear_salt_bufs (hash_t *hash_buf, const hashconfig_t *hashc
   if (hash_buf->hook_salt) memset (hash_buf->hook_salt, 0, hashconfig->hook_salt_size);
 }
 
+// The plain path decodes and looks up one potfile line at a time, and a large potfile against a large
+// hash list spent most of startup there. The file is read a block at a time instead, and every thread
+// decodes and looks up a range of lines in it. No hash is touched until all of them are done. The
+// matches are then applied in file order, so the last line naming a hash still wins and the loopback
+// file gets them in the same order as before.
+
+#define POTFILE_BLOCK_SIZE (64 * 1024 * 1024)
+#define POTFILE_PARSE_MIN  (1024 * 1024)
+
+typedef struct potfile_match
+{
+  hash_t *found;
+  char   *pw_buf;
+  u32     pw_len;
+
+} potfile_match_t;
+
+typedef struct potfile_chunk
+{
+  hashcat_ctx_t *hashcat_ctx;
+
+  const potfile_prefix_t *prefix;
+  bool                    prefix_ok;
+
+  char   *buf;
+  size_t  from;
+  size_t  to;
+
+  hash_t  hash_buf;
+
+  bool    salt_bufs_dirty;
+  bool    salt_bufs_touched;
+
+  u64     truncated;
+  bool    alloc_failed;
+
+  potfile_match_t *matches;
+  u32              matches_cnt;
+  u32              matches_sz;
+
+} potfile_chunk_t;
+
+static bool potfile_parse_threaded_ok (hashcat_ctx_t *hashcat_ctx)
+{
+  const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
+  const module_ctx_t *module_ctx = hashcat_ctx->module_ctx;
+
+  if (module_ctx->module_hash_decode_potfile != MODULE_DEFAULT) return false;
+
+  if (hashconfig->potfile_keep_all_hashes == true) return false;
+
+  // the modules the hash list parser keeps on one thread stay on one here as well
+
+  if (hashconfig->opts_type & OPTS_TYPE_HASH_COPY)  return false;
+  if (hashconfig->opts_type & OPTS_TYPE_HASH_SPLIT) return false;
+
+  // every thread decodes into salt buffers of its own, and a few modes size an esalt or a hook salt
+  // in megabytes, which would then be held once per thread
+
+  if ((hashconfig->esalt_size + hashconfig->hook_salt_size) > (1024 * 1024)) return false;
+
+  return true;
+}
+
+static void potfile_match_add (potfile_chunk_t *chunk, hash_t *found, char *pw_buf, const u32 pw_len)
+{
+  if (chunk->alloc_failed == true) return;
+
+  if (chunk->matches_cnt == chunk->matches_sz)
+  {
+    const u32 matches_sz = (chunk->matches_sz == 0) ? 1024 : chunk->matches_sz * 2;
+
+    potfile_match_t *matches = (potfile_match_t *) hcrealloc (chunk->matches, (size_t) chunk->matches_sz * sizeof (potfile_match_t), (size_t) (matches_sz - chunk->matches_sz) * sizeof (potfile_match_t));
+
+    if (matches == NULL)
+    {
+      chunk->alloc_failed = true;
+
+      return;
+    }
+
+    chunk->matches    = matches;
+    chunk->matches_sz = matches_sz;
+  }
+
+  potfile_match_t *match = &chunk->matches[chunk->matches_cnt];
+
+  match->found  = found;
+  match->pw_buf = pw_buf;
+  match->pw_len = pw_len;
+
+  chunk->matches_cnt++;
+}
+
+// the same steps as the plain path of the loop in potfile_remove_parse (), on a range of lines
+
+static HC_THREAD_FUNC potfile_parse_thread (void *p)
+{
+  potfile_chunk_t *chunk = (potfile_chunk_t *) p;
+
+  hashcat_ctx_t *hashcat_ctx = chunk->hashcat_ctx;
+
+  const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
+  const hashes_t     *hashes     = hashcat_ctx->hashes;
+  const module_ctx_t *module_ctx = hashcat_ctx->module_ctx;
+
+  hash_t   *hashes_buf = hashes->hashes_buf;
+  const u32 hashes_cnt = hashes->hashes_cnt;
+
+  hash_t *hash_buf = &chunk->hash_buf;
+
+  const bool has_salt_bufs = (hash_buf->esalt != NULL) || (hash_buf->hook_salt != NULL);
+
+  hc_memchr_t hc_memchr = hc_memchr_get ();
+
+  // read once into locals, because the chunks of all threads sit next to each other in one array
+
+  const potfile_prefix_t *prefix    = chunk->prefix;
+  const bool              prefix_ok = chunk->prefix_ok;
+
+  const size_t to = chunk->to;
+
+  bool salt_bufs_dirty   = chunk->salt_bufs_dirty;
+  bool salt_bufs_touched = chunk->salt_bufs_touched;
+
+  char *buf = chunk->buf;
+
+  size_t pos = chunk->from;
+
+  while (pos < to)
+  {
+    if (chunk->alloc_failed == true) break;
+
+    size_t line_len;
+
+    const size_t step = hc_line_next_with (hc_memchr, (const u8 *) buf + pos, to - pos, &line_len);
+
+    char *line_buf = buf + pos;
+
+    pos += step + 1;
+
+    if (line_len == 0) continue;
+
+    if (line_len > (HCBUFSIZ_LARGE - 1))
+    {
+      chunk->truncated += line_len - (HCBUFSIZ_LARGE - 1);
+
+      line_len = HCBUFSIZ_LARGE - 1;
+    }
+
+    line_buf[line_len] = 0;
+
+    char *last_separator = strrchr (line_buf, hashconfig->separator);
+
+    if (last_separator == NULL) continue;
+
+    char *line_pw_buf = last_separator + 1;
+
+    const size_t line_pw_len = line_buf + line_len - line_pw_buf;
+
+    char *line_hash_buf = line_buf;
+
+    const int line_hash_len = last_separator - line_buf;
+
+    line_hash_buf[line_hash_len] = 0;
+
+    if (line_hash_len == 0) continue;
+
+    potfile_clear_digest_salt (hash_buf, hashconfig);
+
+    if (salt_bufs_dirty == true)
+    {
+      potfile_clear_salt_bufs (hash_buf, hashconfig);
+
+      salt_bufs_dirty   = false;
+      salt_bufs_touched = false;
+    }
+
+    int parser_status = module_ctx->module_hash_decode (hashconfig, hash_buf->digest, hash_buf->salt, hash_buf->esalt, hash_buf->hook_salt, hash_buf->hash_info, line_hash_buf, line_hash_len);
+
+    if ((parser_status == PARSER_OK) && (salt_bufs_touched == true))
+    {
+      potfile_clear_digest_salt (hash_buf, hashconfig);
+      potfile_clear_salt_bufs   (hash_buf, hashconfig);
+
+      parser_status = module_ctx->module_hash_decode (hashconfig, hash_buf->digest, hash_buf->salt, hash_buf->esalt, hash_buf->hook_salt, hash_buf->hash_info, line_hash_buf, line_hash_len);
+    }
+
+    salt_bufs_touched = has_salt_bufs;
+
+    if (parser_status != PARSER_OK) continue;
+
+    salt_bufs_dirty = has_salt_bufs;
+
+    hash_t *search_buf = hashes_buf;
+    u32     search_cnt = hashes_cnt;
+
+    if (prefix_ok == true)
+    {
+      const u32 *digest = (const u32 *) hash_buf->digest;
+
+      const u32 bucket = digest[prefix->word] >> (32 - POTFILE_PREFIX_BITS);
+
+      search_buf = hashes_buf + prefix->bounds[bucket];
+      search_cnt = prefix->bounds[bucket + 1] - prefix->bounds[bucket];
+    }
+
+    hash_t *found = (hash_t *) hc_bsearch_r (hash_buf, search_buf, search_cnt, sizeof (hash_t), sort_by_hash, (void *) hashconfig);
+
+    if (found == NULL) continue;
+
+    potfile_match_add (chunk, found, line_pw_buf, (u32) line_pw_len);
+  }
+
+  chunk->salt_bufs_dirty   = salt_bufs_dirty;
+  chunk->salt_bufs_touched = salt_bufs_touched;
+
+  return 0;
+}
+
+static void potfile_chunks_free (potfile_chunk_t *chunks, const int chunks_cnt)
+{
+  for (int i = 0; i < chunks_cnt; i++)
+  {
+    hcfree (chunks[i].hash_buf.digest);
+    hcfree (chunks[i].hash_buf.salt);
+    hcfree (chunks[i].hash_buf.esalt);
+    hcfree (chunks[i].hash_buf.hook_salt);
+
+    hcfree (chunks[i].matches);
+  }
+
+  hcfree (chunks);
+}
+
+// Returns 1 when the file was read, 0 when nothing was read and the caller does it line by line, and
+// -1 on an allocation failure part of the way through, where the matches already applied stay.
+
+static int potfile_parse_threaded (hashcat_ctx_t *hashcat_ctx, const potfile_prefix_t *prefix, const bool prefix_ok)
+{
+  const hashconfig_t  *hashconfig  = hashcat_ctx->hashconfig;
+        potfile_ctx_t *potfile_ctx = hashcat_ctx->potfile_ctx;
+
+  HCFILE *fp = &potfile_ctx->fp;
+
+  int chunks_cnt = hc_get_processor_count ();
+
+  if (chunks_cnt < 1) chunks_cnt = 1;
+
+  char            *block   = (char *)            hcmalloc (POTFILE_BLOCK_SIZE + 1);
+  potfile_chunk_t *chunks  = (potfile_chunk_t *) hccalloc ((size_t) chunks_cnt, sizeof (potfile_chunk_t));
+  hc_thread_t     *threads = (hc_thread_t *)     hcmalloc ((size_t) chunks_cnt * sizeof (hc_thread_t));
+
+  if ((block == NULL) || (chunks == NULL) || (threads == NULL))
+  {
+    hcfree (block);
+    hcfree (chunks);
+    hcfree (threads);
+
+    return 0;
+  }
+
+  bool alloc_ok = true;
+
+  for (int i = 0; i < chunks_cnt; i++)
+  {
+    potfile_chunk_t *chunk = &chunks[i];
+
+    chunk->hashcat_ctx = hashcat_ctx;
+    chunk->prefix      = prefix;
+    chunk->prefix_ok   = prefix_ok;
+    chunk->buf         = block;
+
+    chunk->hash_buf.digest = hcmalloc (hashconfig->dgst_size);
+
+    if (chunk->hash_buf.digest == NULL) alloc_ok = false;
+
+    if (hashconfig->is_salted == true)
+    {
+      chunk->hash_buf.salt = (salt_t *) hcmalloc (sizeof (salt_t));
+
+      if (chunk->hash_buf.salt == NULL) alloc_ok = false;
+    }
+
+    if (hashconfig->esalt_size > 0)
+    {
+      chunk->hash_buf.esalt = hcmalloc (hashconfig->esalt_size);
+
+      if (chunk->hash_buf.esalt == NULL) alloc_ok = false;
+    }
+
+    if (hashconfig->hook_salt_size > 0)
+    {
+      chunk->hash_buf.hook_salt = hcmalloc (hashconfig->hook_salt_size);
+
+      if (chunk->hash_buf.hook_salt == NULL) alloc_ok = false;
+    }
+  }
+
+  if (alloc_ok == false)
+  {
+    potfile_chunks_free (chunks, chunks_cnt);
+
+    hcfree (block);
+    hcfree (threads);
+
+    return 0;
+  }
+
+  hc_memchr_t hc_memchr = hc_memchr_get ();
+
+  size_t keep     = 0;
+  bool   overlong = false;
+  u64    dropped  = 0;
+
+  int rc = 1;
+
+  while (true)
+  {
+    const size_t room = POTFILE_BLOCK_SIZE - keep;
+
+    size_t nread = 0;
+
+    while (nread < room)
+    {
+      const size_t got = hc_fread (block + keep + nread, 1, room - nread, fp);
+
+      if ((got == 0) || (got == (size_t) -1)) break;
+
+      nread += got;
+    }
+
+    const bool eof = (nread < room);
+
+    size_t total = keep + nread;
+
+    if (total == 0) break;
+
+    // a line with no ending in a whole block is already longer than four times what fgetl keeps of
+    // it, so keep that much and drop the rest of it, up to and including the next line ending
+
+    if (overlong == true)
+    {
+      const size_t step = hc_memchr ((const u8 *) block + keep, '\n', total - keep);
+
+      if ((keep + step) == total)
+      {
+        dropped += total - keep;
+
+        if (eof == false) continue;
+
+        total = keep;
+      }
+      else
+      {
+        dropped += step;
+
+        memmove (block + keep + 1, block + keep + step + 1, total - (keep + step + 1));
+
+        total -= step;
+
+        block[keep] = '\n';
+      }
+
+      overlong = false;
+
+      fprintf (stderr, "\nOversized line detected! Truncated %" PRIu64 " bytes\n", dropped);
+
+      dropped = 0;
+    }
+
+    size_t end = 0;
+
+    for (size_t i = total; i > 0; i--)
+    {
+      if (block[i - 1] == '\n')
+      {
+        end = i;
+
+        break;
+      }
+    }
+
+    if (eof == true)
+    {
+      if ((total > 0) && (block[total - 1] != '\n'))
+      {
+        block[total] = '\n';
+
+        total++;
+      }
+
+      end = total;
+    }
+    else if (end == 0)
+    {
+      keep = MIN (total, (size_t) (HCBUFSIZ_LARGE - 1));
+
+      dropped  += total - keep;
+      overlong  = true;
+
+      continue;
+    }
+
+    keep = total - end;
+
+    // one byte range per thread, each one starting right after a line ending. A small block is not
+    // worth the threads.
+
+    const int chunks_use = (end >= POTFILE_PARSE_MIN) ? chunks_cnt : 1;
+
+    size_t from = 0;
+
+    int used = 0;
+
+    for (int i = 0; i < chunks_use; i++)
+    {
+      size_t to = (size_t) (((u64) end * (u64) (i + 1)) / (u64) chunks_use);
+
+      if (to < from) to = from;
+
+      if (to < end)
+      {
+        const size_t step = hc_memchr ((const u8 *) block + to, '\n', end - to);
+
+        to = ((to + step) == end) ? end : (to + step + 1);
+      }
+
+      chunks[used].from        = from;
+      chunks[used].to          = to;
+      chunks[used].truncated   = 0;
+      chunks[used].matches_cnt = 0;
+
+      used++;
+
+      from = to;
+
+      if (to == end) break;
+    }
+
+    int threads_live = 0;
+
+    for (int i = 1; i < used; i++)
+    {
+      // a thread that cannot be started does its range here instead
+
+      if (hc_thread_create_ok (threads[threads_live], potfile_parse_thread, &chunks[i]) == true)
+      {
+        threads_live++;
+      }
+      else
+      {
+        potfile_parse_thread (&chunks[i]);
+      }
+    }
+
+    potfile_parse_thread (&chunks[0]);
+
+    for (int i = 0; i < threads_live; i++)
+    {
+      hc_thread_join (threads[i]);
+    }
+
+    for (int i = 0; i < used; i++)
+    {
+      if (chunks[i].truncated > 0)
+      {
+        fprintf (stderr, "\nOversized line detected! Truncated %" PRIu64 " bytes\n", chunks[i].truncated);
+      }
+
+      if (chunks[i].alloc_failed == true) rc = -1;
+
+      for (u32 j = 0; j < chunks[i].matches_cnt; j++)
+      {
+        const potfile_match_t *match = &chunks[i].matches[j];
+
+        potfile_update_hash (hashcat_ctx, match->found, match->pw_buf, (int) match->pw_len);
+      }
+    }
+
+    if (rc == -1) break;
+
+    memmove (block, block + end, keep);
+
+    if (eof == true) break;
+  }
+
+  potfile_chunks_free (chunks, chunks_cnt);
+
+  hcfree (block);
+  hcfree (threads);
+
+  return rc;
+}
+
 int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
 {
   const hashconfig_t  *hashconfig   = hashcat_ctx->hashconfig;
@@ -796,7 +1294,11 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
   bool salt_bufs_dirty   = false;
   bool salt_bufs_touched = false;
 
-  while (!hc_feof (&potfile_ctx->fp))
+  int rc_threaded = 0;
+
+  if (potfile_parse_threaded_ok (hashcat_ctx) == true) rc_threaded = potfile_parse_threaded (hashcat_ctx, &prefix, prefix_ok);
+
+  while ((rc_threaded == 0) && (hc_feof (&potfile_ctx->fp) == 0))
   {
     size_t line_len = fgetl (&potfile_ctx->fp, line_buf, HCBUFSIZ_LARGE);
 
@@ -928,6 +1430,11 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
     status_set_rc_error (hashcat_ctx, RC_FINAL_ERROR_TASK);
   }
 
+  if (rc_threaded == -1)
+  {
+    event_log_error (hashcat_ctx, "%s: %s", potfile_ctx->filename, MSG_ENOMEM);
+  }
+
   potfile_read_close (hashcat_ctx);
 
   if (hashconfig->potfile_keep_all_hashes == true)
@@ -959,6 +1466,8 @@ int potfile_remove_parse (hashcat_ctx_t *hashcat_ctx)
   hcfree (hash_buf.digest);
 
   if (damaged == true) return -1;
+
+  if (rc_threaded == -1) return -1;
 
   return 0;
 }

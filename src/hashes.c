@@ -173,9 +173,12 @@ int sort_by_hash_no_salt (const void *v1, const void *v2, void *v3)
   return sort_by_digest_p0p1 (d1, d2, v3);
 }
 
-// radix sort threshold: above this count, use radix sort instead of qsort for non-salted hashes
+// Above this count a hash list is sorted with the radix sort instead of qsort, where the radix sort
+// takes the list. Measured from here up to 1048576 hashes, salted and unsalted, it was the faster
+// of the two at every size, also at the sizes where it still runs on one thread. This is the
+// smallest size that was measured, not a size at which the radix sort starts to lose.
 
-#define RADIX_SORT_THRESHOLD (1024 * 1024)
+#define RADIX_SORT_THRESHOLD (64 * 1024)
 
 // in-place MSD radix sort on parallel (keys, indices) arrays
 // sorts by 8-bit radix using American Flag sort partitioning
@@ -5333,6 +5336,25 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
 
   hashes->hashes_cnt = hashes_cnt;
 
+  // The number of hashes loaded, before any duplicate is dropped. The unsalted radix sort below drops
+  // them while it sorts, so the count is taken here and not after it.
+
+  hashes->hashes_cnt_orig = hashes_cnt;
+
+  // hash_info was pre-allocated for every available slot. A split mode doubles that count for two
+  // halves a line may not both carry, and a line that failed to parse leaves its slot behind. The
+  // array stage 2 builds only covers what parsed, so nothing else gives these back.
+  //
+  // This has to run before the sort. Above RADIX_SORT_THRESHOLD the sort can replace hashes_buf with
+  // an array of only hashes_cnt entries.
+
+  for (u64 hash_pos = hashes_cnt; hash_pos < hashes_avail; hash_pos++)
+  {
+    hash_info_destroy (hashes_buf[hash_pos].hash_info);
+
+    hashes_buf[hash_pos].hash_info = NULL;
+  }
+
   if (hashes_override_iterations (hashcat_ctx, hashes_buf, hashes_cnt) == -1) return -1;
 
   if (hashes_cnt)
@@ -5446,21 +5468,10 @@ int hashes_init_stage1 (hashcat_ctx_t *hashcat_ctx)
     hcfree (rights);
   }
 
-  // hash_info was pre-allocated for every available slot. A split mode doubles that count for two
-  // halves a line may not both carry, and a line that failed to parse leaves its slot behind. The
-  // array stage 2 builds only covers what parsed, so nothing else gives these back.
-
-  for (u64 hash_pos = hashes_cnt; hash_pos < hashes_avail; hash_pos++)
-  {
-    hash_info_destroy (hashes_buf[hash_pos].hash_info);
-
-    hashes_buf[hash_pos].hash_info = NULL;
-  }
-
   if (hashes->parser_token_length_cnt > 0)
   {
     event_log_advice (hashcat_ctx, NULL); // we can guarantee that the previous line was not an empty line
-    event_log_advice (hashcat_ctx, "* Token length exception: %u/%u hashes", hashes->parser_token_length_cnt, hashes->parser_token_length_cnt + hashes->hashes_cnt);
+    event_log_advice (hashcat_ctx, "* Token length exception: %u/%u hashes", hashes->parser_token_length_cnt, hashes->parser_token_length_cnt + hashes->hashes_cnt_orig);
     event_log_advice (hashcat_ctx, "  This error happens if the wrong hash type is specified, if the hashes are");
     event_log_advice (hashcat_ctx, "  malformed, or if input is otherwise not as expected (for example, if the");
     event_log_advice (hashcat_ctx, "  --username or --dynamic-x option is used but no username or dynamic-tag is present)");
