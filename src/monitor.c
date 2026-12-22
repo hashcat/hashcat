@@ -158,13 +158,14 @@ static int monitor (hashcat_ctx_t *hashcat_ctx)
   while (status_ctx->shutdown_inner == false)
   {
     // the loop body below counts iterations as seconds, so the cadence stays one second. Only the
-    // waiting is broken up, so a quit is noticed in 100ms instead of up to a full second.
+    // waiting is broken up, and shutdown_inner_set () cuts a slice short, so a shutdown is noticed at
+    // once instead of at the end of a slice.
 
     for (u32 slice = 0; slice < sleep_time * 10; slice++)
     {
       if (status_ctx->shutdown_inner == true) break;
 
-      usleep (100000);
+      shutdown_inner_sleep (hashcat_ctx, 100);
     }
 
     if (status_ctx->shutdown_inner == true) break;
@@ -481,7 +482,7 @@ static int monitor (hashcat_ctx_t *hashcat_ctx)
 
             myabort (hashcat_ctx);
 
-            status_ctx->shutdown_inner = true;
+            shutdown_inner_set (hashcat_ctx);
 
             break;
           }
@@ -585,8 +586,12 @@ static int monitor (hashcat_ctx_t *hashcat_ctx)
   }
 
   // final round of cycle_restore
+  //
+  // A crack that finished the hash list ends the run, and unlink_restore () then deletes the restore
+  // file on STATUS_CRACKED whatever it holds. Writing and syncing the file just before that only
+  // costs time.
 
-  if (restore_check == true)
+  if ((restore_check == true) && (status_ctx->devices_status != STATUS_CRACKED))
   {
     // Can't return from monitor for that reasons, see:
     // https://github.com/hashcat/hashcat/issues/2704

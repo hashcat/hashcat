@@ -1248,9 +1248,7 @@ static void outer_loop_destroy (hashcat_ctx_t *hashcat_ctx)
 
 static void inner_threads_destroy (hashcat_ctx_t *hashcat_ctx, hc_thread_t *inner_threads, const int inner_threads_cnt)
 {
-  status_ctx_t *status_ctx = hashcat_ctx->status_ctx;
-
-  status_ctx->shutdown_inner = true;
+  shutdown_inner_set (hashcat_ctx);
 
   for (int thread_idx = 0; thread_idx < inner_threads_cnt; thread_idx++)
   {
@@ -2500,7 +2498,7 @@ static HC_THREAD_FUNC thread_backend_watchdog (void *p)
 {
   hashcat_ctx_t *hashcat_ctx = (hashcat_ctx_t *) p;
 
-  const backend_ctx_t *backend_ctx = hashcat_ctx->backend_ctx;
+  backend_ctx_t *backend_ctx = hashcat_ctx->backend_ctx;
 
   backend_phase_t phase = BACKEND_PHASE_NONE;
 
@@ -2508,9 +2506,16 @@ static HC_THREAD_FUNC thread_backend_watchdog (void *p)
 
   bool warned = false;
 
+  // The wait is cut short by backend_watchdog_stop (), which joins this thread. Waiting out a plain
+  // sleep there held every startup until the next tick, up to 100 ms after the devices were ready.
+
+  hc_thread_mutex_lock (backend_ctx->mux_init);
+
   while (backend_ctx->init_done == false)
   {
-    usleep (100000);
+    hc_thread_cond_timedwait (backend_ctx->cond_init, backend_ctx->mux_init, 100);
+
+    if (backend_ctx->init_done == true) break;
 
     if (backend_ctx->init_phase != phase)
     {
@@ -2538,8 +2543,16 @@ static HC_THREAD_FUNC thread_backend_watchdog (void *p)
     slow.phase   = phase;
     slow.seconds = BACKEND_WATCHDOG_SEC;
 
+    // not under mux_init, so that a slow event handler cannot hold up backend_watchdog_stop ()
+
+    hc_thread_mutex_unlock (backend_ctx->mux_init);
+
     EVENT_DATA (EVENT_BACKEND_RUNTIME_SLOW, &slow, sizeof (slow));
+
+    hc_thread_mutex_lock (backend_ctx->mux_init);
   }
+
+  hc_thread_mutex_unlock (backend_ctx->mux_init);
 
   return 0;
 }
@@ -2548,9 +2561,18 @@ static void backend_watchdog_stop (hashcat_ctx_t *hashcat_ctx, const bool watchd
 {
   backend_ctx_t *backend_ctx = hashcat_ctx->backend_ctx;
 
+  hc_thread_mutex_lock (backend_ctx->mux_init);
+
   backend_ctx->init_done = true;
 
+  hc_thread_cond_signal (backend_ctx->cond_init);
+
+  hc_thread_mutex_unlock (backend_ctx->mux_init);
+
   if (watchdog == true) hc_thread_wait (1, watchdog_thr);
+
+  hc_thread_cond_delete  (backend_ctx->cond_init);
+  hc_thread_mutex_delete (backend_ctx->mux_init);
 }
 
 // comptime is not read. It stays so that the signature does not change within a major version.
@@ -2775,6 +2797,9 @@ int hashcat_session_init (hashcat_ctx_t *hashcat_ctx, const char *install_folder
 
   backend_ctx->init_phase = BACKEND_PHASE_NONE;
   backend_ctx->init_done  = false;
+
+  hc_thread_mutex_init      (backend_ctx->mux_init);
+  hc_thread_cond_init_timed (backend_ctx->cond_init);
 
   hc_thread_t watchdog_thr;
 

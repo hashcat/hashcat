@@ -64,6 +64,11 @@
 #define hc_thread_cond_wait(c,m)    SleepConditionVariableCS    (&c, &m, INFINITE)
 #define hc_thread_cond_delete(c)    (void)(c)
 
+// SleepConditionVariableCS () takes a duration, so a change of the wall clock cannot stretch it
+
+#define hc_thread_cond_init_timed(c)      InitializeConditionVariable (&c)
+#define hc_thread_cond_timedwait(c,m,ms)  SleepConditionVariableCS    (&c, &m, ms)
+
 #define hc_thread_sem_init(s)       s = CreateSemaphore (NULL, 0, INT_MAX, NULL)
 #define hc_thread_sem_post(s)       ReleaseSemaphore    (s, 1, NULL)
 #define hc_thread_sem_wait(s)       WaitForSingleObject (s, INFINITE)
@@ -93,6 +98,9 @@
 #define hc_thread_cond_broadcast(c) pthread_cond_broadcast (&c)
 #define hc_thread_cond_wait(c,m)    pthread_cond_wait      (&c, &m)
 #define hc_thread_cond_delete(c)    pthread_cond_destroy   (&c)
+
+#define hc_thread_cond_init_timed(c)      hc_pthread_cond_init_timed (&c)
+#define hc_thread_cond_timedwait(c,m,ms)  hc_pthread_cond_timedwait  (&c, &m, ms)
 
 #if defined (__APPLE__)
 
@@ -127,6 +135,14 @@ void hc_signal (void (callback) (int));
 
 #endif
 */
+
+#if !defined (_WIN)
+void hc_pthread_cond_init_timed (pthread_cond_t *cond);
+void hc_pthread_cond_timedwait (pthread_cond_t *cond, pthread_mutex_t *mux, const u32 ms);
+#endif
+
+void shutdown_inner_set (hashcat_ctx_t *hashcat_ctx);
+void shutdown_inner_sleep (hashcat_ctx_t *hashcat_ctx, const u32 ms);
 
 int mycracked (hashcat_ctx_t *hashcat_ctx);
 int myerror (hashcat_ctx_t *hashcat_ctx);

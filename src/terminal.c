@@ -748,10 +748,11 @@ void SetConsoleWindowSize (const int x)
 
 // How long tty_getchar () waits for a keypress before giving up and returning empty handed. The
 // keypress loop rechecks shutdown_outer between calls, so this is also how long a quit takes to be
-// noticed, and the main thread joins this thread on its way out. A full second here put most of a
-// second into the end of every interactive run.
+// noticed, and the main thread joins this thread on its way out. Every interactive run ends by waiting
+// out the rest of one such wait, so it is kept short. A full second here put most of a second into
+// the end of every interactive run.
 
-#define TTY_GETCHAR_WAIT_MS 100
+#define TTY_GETCHAR_WAIT_MS 20
 
 #if !defined (_WIN)
 

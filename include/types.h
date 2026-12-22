@@ -2674,6 +2674,9 @@ typedef struct backend_ctx
   backend_phase_t     init_phase;
   bool                init_done;
 
+  hc_thread_mutex_t   mux_init;
+  hc_thread_cond_t    cond_init;
+
   // global rc
 
   bool                memory_hit_warning;
@@ -4413,6 +4416,9 @@ typedef struct status_ctx
 
   bool shutdown_inner;
   bool shutdown_outer;
+
+  hc_thread_mutex_t mux_shutdown_inner;
+  hc_thread_cond_t  cond_shutdown_inner;
 
   bool checkpoint_shutdown;
 

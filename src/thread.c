@@ -117,6 +117,90 @@ void hc_signal (void (callback) (int))
 #endif
 */
 
+#if !defined (_WIN)
+
+// pthread_cond_timedwait () takes a deadline, and on the default clock a deadline moves with the wall
+// clock: setting the clock back an hour would hold a 100 ms wait for an hour. The monotonic clock
+// does not move that way. macOS cannot set the clock of a condition and takes a duration instead.
+//
+// A platform that refuses the monotonic clock is left with a condition on the default one, and the
+// deadline is then taken on that clock too. A deadline on the wrong clock would be in the past, and
+// every wait would return at once.
+
+#if !defined (__APPLE__)
+static bool hc_cond_realtime = false;
+#endif
+
+void hc_pthread_cond_init_timed (pthread_cond_t *cond)
+{
+  #if defined (__APPLE__)
+  pthread_cond_init (cond, NULL);
+  #else
+  pthread_condattr_t attr;
+
+  pthread_condattr_init (&attr);
+
+  if (pthread_condattr_setclock (&attr, CLOCK_MONOTONIC) != 0) hc_cond_realtime = true;
+
+  pthread_cond_init (cond, &attr);
+
+  pthread_condattr_destroy (&attr);
+  #endif
+}
+
+void hc_pthread_cond_timedwait (pthread_cond_t *cond, pthread_mutex_t *mux, const u32 ms)
+{
+  #if defined (__APPLE__)
+  struct timespec rel;
+
+  rel.tv_sec  = ms / 1000;
+  rel.tv_nsec = (ms % 1000) * 1000000;
+
+  pthread_cond_timedwait_relative_np (cond, mux, &rel);
+  #else
+  struct timespec ts;
+
+  clock_gettime ((hc_cond_realtime == true) ? CLOCK_REALTIME : CLOCK_MONOTONIC, &ts);
+
+  const u64 nsec = (u64) ts.tv_nsec + ((u64) ms * 1000000);
+
+  ts.tv_sec  += nsec / 1000000000;
+  ts.tv_nsec  = nsec % 1000000000;
+
+  pthread_cond_timedwait (cond, mux, &ts);
+  #endif
+}
+
+#endif
+
+// The monitor and the outfile check sleep between their rounds and leave once shutdown_inner is set.
+// The sleep is a timed wait that shutdown_inner_set () cuts short, so the thread that joins them
+// does not wait for the rest of a sleep.
+
+void shutdown_inner_set (hashcat_ctx_t *hashcat_ctx)
+{
+  status_ctx_t *status_ctx = hashcat_ctx->status_ctx;
+
+  hc_thread_mutex_lock (status_ctx->mux_shutdown_inner);
+
+  status_ctx->shutdown_inner = true;
+
+  hc_thread_cond_broadcast (status_ctx->cond_shutdown_inner);
+
+  hc_thread_mutex_unlock (status_ctx->mux_shutdown_inner);
+}
+
+void shutdown_inner_sleep (hashcat_ctx_t *hashcat_ctx, const u32 ms)
+{
+  status_ctx_t *status_ctx = hashcat_ctx->status_ctx;
+
+  hc_thread_mutex_lock (status_ctx->mux_shutdown_inner);
+
+  if (status_ctx->shutdown_inner == false) hc_thread_cond_timedwait (status_ctx->cond_shutdown_inner, status_ctx->mux_shutdown_inner, ms);
+
+  hc_thread_mutex_unlock (status_ctx->mux_shutdown_inner);
+}
+
 int mycracked (hashcat_ctx_t *hashcat_ctx)
 {
   status_ctx_t *status_ctx = hashcat_ctx->status_ctx;
