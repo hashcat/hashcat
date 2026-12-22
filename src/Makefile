@@ -620,10 +620,10 @@ CFLAGS                  += -fsanitize=$(SANITIZE) -fno-omit-frame-pointer
 # hid a real ASan stack-use-after-scope in a module parser. Let UBSan report and
 # continue, and leave abort-on-first as a runtime choice via
 # UBSAN_OPTIONS=halt_on_error=1 when that is what you actually want.
-# The sanitizer must reach the link too, otherwise every target that links the
-# C++ deps (deps/unrar) fails with undefined __asan_* references. CFLAGS is not
-# enough for the shared-library layout: the core library, the module plugins and
-# the feed plugins are all separate link steps.
+# The sanitizer must reach the link too, otherwise the link fails with undefined
+# __asan_* references. CFLAGS is not enough for the shared-library layout: the
+# core library, the module plugins and the feed plugins are all separate link
+# steps.
 LFLAGS                  += -fsanitize=$(SANITIZE)
 endif
 endif

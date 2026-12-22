@@ -15508,6 +15508,33 @@ static u32 accel_product_ceiling (const hashconfig_t *hashconfig, const user_opt
   return widened;
 }
 
+// The build options carry the install path, and nothing here bounds its length. snprintf () returns
+// the length it wanted rather than the length it wrote, so a running sum of its results can pass the
+// end of the buffer, and the next size argument then wraps. An append that does not fit leaves the
+// length at or past the end, every later append is skipped, and the caller checks once.
+
+static __attribute__ ((format (__MINGW_PRINTF_FORMAT, 4, 5))) void build_options_append (char *buf, const size_t buf_sz, size_t *buf_len, const char *fmt, ...)
+{
+  if (*buf_len >= buf_sz) return;
+
+  va_list ap;
+
+  va_start (ap, fmt);
+
+  const int len = vsnprintf (buf + *buf_len, buf_sz - *buf_len, fmt, ap);
+
+  va_end (ap);
+
+  if (len < 0)
+  {
+    *buf_len = buf_sz;
+
+    return;
+  }
+
+  *buf_len += (size_t) len;
+}
+
 int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
 {
   const bitmap_ctx_t         *bitmap_ctx          = hashcat_ctx->bitmap_ctx;
@@ -16668,11 +16695,13 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
 
     const size_t build_options_sz = sizeof (build_options_buf);
 
-    int build_options_len = snprintf(build_options_buf, build_options_sz, "-D KERNEL_STATIC ");
+    size_t build_options_len = 0;
+
+    build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D KERNEL_STATIC ");
 
     if (force_no_inline_enabled () == true)
     {
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D FORCE_NO_INLINE ");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D FORCE_NO_INLINE ");
     }
 
     // How many words the device engine's kernel gives a candidate. The right value is a property of the
@@ -16685,8 +16714,8 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
 
     if (user_options_extra->attack_kern == ATTACK_KERN_PCFG)
     {
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_DEV_MAXWORD=%u ", hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].dev_maxword);
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_DEV_VARLEN=%u ",  hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].dev_varlen);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_DEV_MAXWORD=%u ", hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].dev_maxword);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_DEV_VARLEN=%u ",  hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].dev_varlen);
 
       // A device that cannot hold the pool is one device out of the run, the way a device that cannot
       // hold its launch buffers is. Refusing the session here would take down with it the devices that
@@ -16702,18 +16731,18 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
         continue;
       }
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_POOL_SPLIT=%u ",  (device_param->pcfg_pool_parts > 1) ? 1 : 0);
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_DEV_OMEN=%u ",    hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].global_ctx.dev_omen ? 1 : 0);
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_DEV_RULES=%u ",   pcfg_dev_rules (hashcat_ctx->user_options));
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_POOL_SPLIT=%u ",  (device_param->pcfg_pool_parts > 1) ? 1 : 0);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_DEV_OMEN=%u ",    hashcat_ctx->generic_ctx[GENERIC_ROLE_BASE].global_ctx.dev_omen ? 1 : 0);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_DEV_RULES=%u ",   pcfg_dev_rules (hashcat_ctx->user_options));
 
       // A mode that wants its candidate upper or lower cased has that done on the host for every other
       // attack, on the word a producer hands over. Here that word is only the base word and the rest is
       // built on the device, so the engine has to do it too. -m 130 and -m 131 share a kernel file and
       // differ only in this, which is why it also goes into the cache key below.
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_PT_CASE=%u ", pcfg_pt_case (hashconfig));
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_PT_CASE=%u ", pcfg_pt_case (hashconfig));
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D PCFG_OMEN_TOPREG=%u ", pcfg_omen_topreg (device_param));
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D PCFG_OMEN_TOPREG=%u ", pcfg_omen_topreg (device_param));
 
       if (getenv ("PCFG_BUILD_TRACE") != NULL)
       {
@@ -16733,7 +16762,7 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     // only HIP and OpenCL have '-g'
     if (device_param->is_hip == true || device_param->is_opencl == true)
     {
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-g ");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-g ");
     }
     #endif
 
@@ -16750,31 +16779,31 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
       // Pass shared_dir as an explicit -I search path instead.
       const char *win_opencl_include_fmt = (strchr (folder_config->shared_dir, ' ') != NULL) ? "-I \"%s\" " : "-I %s ";
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, win_opencl_include_fmt, folder_config->shared_dir);
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D INCLUDE_PATH=%s ", "OpenCL");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, win_opencl_include_fmt, folder_config->shared_dir);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D INCLUDE_PATH=%s ", "OpenCL");
       #elif defined (__CYGWIN__) || defined (__MSYS__)
       // workaround for AMD
       if (device_param->opencl_platform_vendor_id == VENDOR_ID_AMD && device_param->opencl_device_vendor_id == VENDOR_ID_AMD)
       {
-        build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-I . ");
+        build_options_append (build_options_buf, build_options_sz, &build_options_len, "-I . ");
       }
 
       // when built with cygwin or msys, cpath_real doesn't work
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D INCLUDE_PATH=%s ", "OpenCL");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D INCLUDE_PATH=%s ", "OpenCL");
       #else
       const char *build_options_include_fmt = (strchr (folder_config->cpath_real, ' ') != NULL) ? "-D INCLUDE_PATH=\"%s\" " : "-D INCLUDE_PATH=%s ";
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, build_options_include_fmt, folder_config->cpath_real);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, build_options_include_fmt, folder_config->cpath_real);
       #endif
 
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D XM2S(x)=#x ");
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D M2S(x)=XM2S(x) ");
-      build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D MAX_THREADS_PER_BLOCK=%d ", (user_options->kernel_threads_chgd == true) ? user_options->kernel_threads : device_param->kernel_threads_max);
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D XM2S(x)=#x ");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D M2S(x)=XM2S(x) ");
+      build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D MAX_THREADS_PER_BLOCK=%d ", (user_options->kernel_threads_chgd == true) ? user_options->kernel_threads : device_param->kernel_threads_max);
 
       #if defined (__APPLE__)
       if (is_apple_silicon () == true)
       {
-        build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D IS_APPLE_SILICON ");
+        build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D IS_APPLE_SILICON ");
       }
       #endif
     }
@@ -16789,25 +16818,32 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     {
       if (device_param->use_opencl12 == true)
       {
-        build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-cl-std=CL1.2 ");
+        build_options_append (build_options_buf, build_options_sz, &build_options_len, "-cl-std=CL1.2 ");
       }
       else if (device_param->use_opencl20 == true)
       {
-        build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-cl-std=CL2.0 ");
+        build_options_append (build_options_buf, build_options_sz, &build_options_len, "-cl-std=CL2.0 ");
       }
       else if (device_param->use_opencl30 == true)
       {
-        build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-cl-std=CL3.0 ");
+        build_options_append (build_options_buf, build_options_sz, &build_options_len, "-cl-std=CL3.0 ");
       }
     }
 
     // we don't have sm_* on vendors not NV but it doesn't matter
 
     #if defined (DEBUG)
-    build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D LOCAL_MEM_TYPE=%d -D VENDOR_ID=%u -D DEVICE_VENDOR_ID=%u -D CUDA_ARCH=%u -D HAS_ADD=%u -D HAS_ADDC=%u -D HAS_SUB=%u -D HAS_SUBC=%u -D HAS_VADD=%u -D HAS_VADDC=%u -D HAS_VADD_CO=%u -D HAS_VADDC_CO=%u -D HAS_VSUB=%u -D HAS_VSUBB=%u -D HAS_VSUB_CO=%u -D HAS_VSUBB_CO=%u -D HAS_VPERM=%u -D HAS_VADD3=%u -D HAS_VBFE=%u -D HAS_BFE=%u -D HAS_LOP3=%u -D HAS_SHFW=%u -D VECT_SIZE=%d -D DEVICE_TYPE=%u -D DGST_R0=%u -D DGST_R1=%u -D DGST_R2=%u -D DGST_R3=%u -D DGST_ELEM=%u -D KERN_TYPE=%u -D ATTACK_EXEC=%u -D ATTACK_KERN=%u -D ATTACK_MODE=%u -D COMBS_MIDDLE=%u ", device_param->device_local_mem_type, device_param->opencl_platform_vendor_id, device_param->opencl_device_vendor_id, (device_param->sm_major * 100) + (device_param->sm_minor * 10), device_param->has_add, device_param->has_addc, device_param->has_sub, device_param->has_subc, device_param->has_vadd, device_param->has_vaddc, device_param->has_vadd_co, device_param->has_vaddc_co, device_param->has_vsub, device_param->has_vsubb, device_param->has_vsub_co, device_param->has_vsubb_co, device_param->has_vperm, device_param->has_vadd3, device_param->has_vbfe, device_param->has_bfe, device_param->has_lop3, device_param->has_shfw, device_param->vector_width, (u32) device_param->opencl_device_type, hashconfig->dgst_pos0, hashconfig->dgst_pos1, hashconfig->dgst_pos2, hashconfig->dgst_pos3, hashconfig->dgst_size / 4, kern_type, hashconfig->attack_exec, user_options_extra->attack_kern, user_options->attack_mode, (hashcat_ctx->mask_ctx->needs_middle == true) ? 1 : 0);
+    build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D LOCAL_MEM_TYPE=%d -D VENDOR_ID=%u -D DEVICE_VENDOR_ID=%u -D CUDA_ARCH=%u -D HAS_ADD=%u -D HAS_ADDC=%u -D HAS_SUB=%u -D HAS_SUBC=%u -D HAS_VADD=%u -D HAS_VADDC=%u -D HAS_VADD_CO=%u -D HAS_VADDC_CO=%u -D HAS_VSUB=%u -D HAS_VSUBB=%u -D HAS_VSUB_CO=%u -D HAS_VSUBB_CO=%u -D HAS_VPERM=%u -D HAS_VADD3=%u -D HAS_VBFE=%u -D HAS_BFE=%u -D HAS_LOP3=%u -D HAS_SHFW=%u -D VECT_SIZE=%d -D DEVICE_TYPE=%u -D DGST_R0=%u -D DGST_R1=%u -D DGST_R2=%u -D DGST_R3=%u -D DGST_ELEM=%u -D KERN_TYPE=%u -D ATTACK_EXEC=%u -D ATTACK_KERN=%u -D ATTACK_MODE=%u -D COMBS_MIDDLE=%u ", device_param->device_local_mem_type, device_param->opencl_platform_vendor_id, device_param->opencl_device_vendor_id, (device_param->sm_major * 100) + (device_param->sm_minor * 10), device_param->has_add, device_param->has_addc, device_param->has_sub, device_param->has_subc, device_param->has_vadd, device_param->has_vaddc, device_param->has_vadd_co, device_param->has_vaddc_co, device_param->has_vsub, device_param->has_vsubb, device_param->has_vsub_co, device_param->has_vsubb_co, device_param->has_vperm, device_param->has_vadd3, device_param->has_vbfe, device_param->has_bfe, device_param->has_lop3, device_param->has_shfw, device_param->vector_width, (u32) device_param->opencl_device_type, hashconfig->dgst_pos0, hashconfig->dgst_pos1, hashconfig->dgst_pos2, hashconfig->dgst_pos3, hashconfig->dgst_size / 4, kern_type, hashconfig->attack_exec, user_options_extra->attack_kern, user_options->attack_mode, (hashcat_ctx->mask_ctx->needs_middle == true) ? 1 : 0);
     #else
-    build_options_len += snprintf (build_options_buf + build_options_len, build_options_sz - build_options_len, "-D LOCAL_MEM_TYPE=%d -D VENDOR_ID=%u -D DEVICE_VENDOR_ID=%u -D CUDA_ARCH=%u -D HAS_ADD=%u -D HAS_ADDC=%u -D HAS_SUB=%u -D HAS_SUBC=%u -D HAS_VADD=%u -D HAS_VADDC=%u -D HAS_VADD_CO=%u -D HAS_VADDC_CO=%u -D HAS_VSUB=%u -D HAS_VSUBB=%u -D HAS_VSUB_CO=%u -D HAS_VSUBB_CO=%u -D HAS_VPERM=%u -D HAS_VADD3=%u -D HAS_VBFE=%u -D HAS_BFE=%u -D HAS_LOP3=%u -D HAS_SHFW=%u -D VECT_SIZE=%d -D DEVICE_TYPE=%u -D DGST_R0=%u -D DGST_R1=%u -D DGST_R2=%u -D DGST_R3=%u -D DGST_ELEM=%u -D KERN_TYPE=%u -D ATTACK_EXEC=%u -D ATTACK_KERN=%u -D ATTACK_MODE=%u -D COMBS_MIDDLE=%u -w ", device_param->device_local_mem_type, device_param->opencl_platform_vendor_id, device_param->opencl_device_vendor_id, (device_param->sm_major * 100) + (device_param->sm_minor * 10), device_param->has_add, device_param->has_addc, device_param->has_sub, device_param->has_subc, device_param->has_vadd, device_param->has_vaddc, device_param->has_vadd_co, device_param->has_vaddc_co, device_param->has_vsub, device_param->has_vsubb, device_param->has_vsub_co, device_param->has_vsubb_co, device_param->has_vperm, device_param->has_vadd3, device_param->has_vbfe, device_param->has_bfe, device_param->has_lop3, device_param->has_shfw, device_param->vector_width, (u32) device_param->opencl_device_type, hashconfig->dgst_pos0, hashconfig->dgst_pos1, hashconfig->dgst_pos2, hashconfig->dgst_pos3, hashconfig->dgst_size / 4, kern_type, hashconfig->attack_exec, user_options_extra->attack_kern, user_options->attack_mode, (hashcat_ctx->mask_ctx->needs_middle == true) ? 1 : 0);
+    build_options_append (build_options_buf, build_options_sz, &build_options_len, "-D LOCAL_MEM_TYPE=%d -D VENDOR_ID=%u -D DEVICE_VENDOR_ID=%u -D CUDA_ARCH=%u -D HAS_ADD=%u -D HAS_ADDC=%u -D HAS_SUB=%u -D HAS_SUBC=%u -D HAS_VADD=%u -D HAS_VADDC=%u -D HAS_VADD_CO=%u -D HAS_VADDC_CO=%u -D HAS_VSUB=%u -D HAS_VSUBB=%u -D HAS_VSUB_CO=%u -D HAS_VSUBB_CO=%u -D HAS_VPERM=%u -D HAS_VADD3=%u -D HAS_VBFE=%u -D HAS_BFE=%u -D HAS_LOP3=%u -D HAS_SHFW=%u -D VECT_SIZE=%d -D DEVICE_TYPE=%u -D DGST_R0=%u -D DGST_R1=%u -D DGST_R2=%u -D DGST_R3=%u -D DGST_ELEM=%u -D KERN_TYPE=%u -D ATTACK_EXEC=%u -D ATTACK_KERN=%u -D ATTACK_MODE=%u -D COMBS_MIDDLE=%u -w ", device_param->device_local_mem_type, device_param->opencl_platform_vendor_id, device_param->opencl_device_vendor_id, (device_param->sm_major * 100) + (device_param->sm_minor * 10), device_param->has_add, device_param->has_addc, device_param->has_sub, device_param->has_subc, device_param->has_vadd, device_param->has_vaddc, device_param->has_vadd_co, device_param->has_vaddc_co, device_param->has_vsub, device_param->has_vsubb, device_param->has_vsub_co, device_param->has_vsubb_co, device_param->has_vperm, device_param->has_vadd3, device_param->has_vbfe, device_param->has_bfe, device_param->has_lop3, device_param->has_shfw, device_param->vector_width, (u32) device_param->opencl_device_type, hashconfig->dgst_pos0, hashconfig->dgst_pos1, hashconfig->dgst_pos2, hashconfig->dgst_pos3, hashconfig->dgst_size / 4, kern_type, hashconfig->attack_exec, user_options_extra->attack_kern, user_options->attack_mode, (hashcat_ctx->mask_ctx->needs_middle == true) ? 1 : 0);
     #endif
+
+    if (build_options_len >= build_options_sz)
+    {
+      event_log_error (hashcat_ctx, "* Device #%u: The kernel build options do not fit into %u bytes. Install hashcat to a shorter path.", device_id + 1, (u32) build_options_sz);
+
+      return -1;
+    }
 
     build_options_buf[build_options_len] = 0;
 

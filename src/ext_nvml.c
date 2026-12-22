@@ -30,17 +30,21 @@ int nvml_init (void *hashcat_ctx)
 
   if (!nvml->lib)
   {
-    DWORD BufferSize = 1024;
+    char Buffer[1024 + 1];
+
+    DWORD BufferSize = sizeof (Buffer) - 1;
 
     DWORD Type = REG_SZ;
-
-    char *Buffer = (char *) hcmalloc (BufferSize + 1);
 
     HKEY hKey = 0;
 
     if (RegOpenKeyExA (HKEY_LOCAL_MACHINE, "SOFTWARE\\NVIDIA Corporation\\Global\\NVSMI", 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
     {
-      if (RegQueryValueExA (hKey, "NVSMIPATH", NULL, &Type, (LPBYTE)Buffer, &BufferSize) == ERROR_SUCCESS)
+      const LONG rc_query = RegQueryValueExA (hKey, "NVSMIPATH", NULL, &Type, (LPBYTE)Buffer, &BufferSize);
+
+      RegCloseKey (hKey);
+
+      if (rc_query == ERROR_SUCCESS)
       {
         Buffer[BufferSize] = 0;
       }
@@ -51,8 +55,6 @@ int nvml_init (void *hashcat_ctx)
 
         return -1;
       }
-
-      RegCloseKey (hKey);
     }
     else
     {
@@ -62,11 +64,15 @@ int nvml_init (void *hashcat_ctx)
       return -1;
     }
 
-    strcat (Buffer, "\\nvml.dll");
+    // NVSMIPATH may fill the whole buffer, so the file name goes into an allocation sized for both
 
-    nvml->lib = hc_dlopen (Buffer);
+    char *nvml_path = NULL;
 
-    hcfree (Buffer);
+    if (hc_asprintf (&nvml_path, "%s\\nvml.dll", Buffer) == -1) return -1;
+
+    nvml->lib = hc_dlopen (nvml_path);
+
+    hcfree (nvml_path);
   }
 
   #elif defined (__CYGWIN__)
