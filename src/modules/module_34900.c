@@ -34,7 +34,7 @@ static const char *ST_HASH        = "$dashlane$1*523f57cffb40609f4a3b00288a1223c
 
 static const char *module_usage_notice (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYBE_UNUSED const user_options_t *user_options, MAYBE_UNUSED const user_options_extra_t *user_options_extra)
 {
-  return "This mode reads the $dashlane$ line of john's dashlane2john.py unchanged, for the local files of Dashlane 4, the .aes databases and a .dash archive. Dashlane 6 and the web extension use Argon2d in a KWC3 blob and are not covered. Only the first 128 bytes of the data field are read";
+  return "This mode reads the $dashlane$ line of john's dashlane2john.py unchanged, for the local files of Dashlane 4, the .aes databases and a .dash archive. The web extension and the newer clients use Argon2d flexible payloads, which are hash-mode 49500 (tools/dashlane-argon2d2hashcat.py). Only the first 128 bytes of the data field are read";
 }
 
 typedef struct dashlane

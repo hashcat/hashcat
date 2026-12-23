@@ -15,7 +15,8 @@
 # The line this writes is the same one that john's dashlane2john.py writes, so either tool can feed
 # hash-mode 34900.
 #
-# Dashlane 6 and the web extension store an Argon2d KWC3 blob instead and are not covered.
+# The web extension and the newer clients store Argon2d flexible payloads instead. Those are
+# hash-mode 49500, and tools/dashlane-argon2d2hashcat.py extracts them.
 
 import argparse
 import base64
