@@ -5494,6 +5494,8 @@ EDGE_SKIP_SAME_SALT = {6600, 8200, 13400, 15300, 15310, 15900, 15910, 16900, 183
 
 EDGE_HH_CACHE = {}
 
+EDGE_SALT_DECLARED = {}
+
 
 def _w(path, data):
   with open(path, "wb") as fh:
@@ -5718,6 +5720,39 @@ def edge_oracle(mode, attack, optimized, association_groups=False):
                     "word": word, "salt": salt, "hash": dig, "association_group": group})
 
   return vectors, proc.returncode
+
+
+def edge_salt_declared(mode, optimized):
+  # Whether the mode's oracle builds its hashes on the runner's salt, read the way the runner's
+  # edge_constraints () reads it: this kernel family's salt_length, or the other family's when this
+  # one has none. A mode without one draws its own salt into the hash line.
+
+  if (mode, optimized) in EDGE_SALT_DECLARED:
+    return EDGE_SALT_DECLARED[(mode, optimized)]
+
+  tests = os.path.join(TDIR, "test_modules")
+
+  if tests not in sys.path:
+    sys.path.insert(0, tests)
+
+  spec = importlib.util.spec_from_file_location("edge_salt_m%05d" % mode, os.path.join(tests, "m%05d.py" % mode))
+  mod  = importlib.util.module_from_spec(spec)
+
+  spec.loader.exec_module(mod)
+
+  bounds = mod.module_test_properties()["constraints"]
+  family = bounds["optimized" if optimized else "pure"]
+
+  if family is None:
+    family = bounds["pure" if optimized else "optimized"]
+
+  salt = list(family["salt_length"] or [-1, -1]) if family is not None else [-1, -1]
+
+  declared = salt != [-1, -1]
+
+  EDGE_SALT_DECLARED[(mode, optimized)] = declared
+
+  return declared
 
 
 def edge_hh(mode):
@@ -6242,9 +6277,11 @@ def edge_multi_group(ctx, width, opts, outfile, vectors, tmp):
       # every vector of it carried the same empty key and all but the first was dropped. That left
       # the multi case with one hash and no run at all, which is why the association cells of such
       # a mode reported no cells. The hash line tells those vectors apart, and two vectors with the
-      # same hash line are the same hash, which hashcat removes as a duplicate in any case.
+      # same hash line are the same hash, which hashcat removes as a duplicate in any case. A mode
+      # that declares a salt range takes the runner's salt, and when that range starts at 0 two of
+      # its vectors share the empty salt, so its vectors keep the salt as their key.
 
-      key = (salt_len, salt) if salt else dig
+      key = (salt_len, salt) if (salt or edge_salt_declared(mode, ctx.optimized)) else dig
 
       if key in salts_seen:
         continue
