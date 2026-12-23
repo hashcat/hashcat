@@ -934,7 +934,7 @@ SELECT user, CONCAT('$mysql', SUBSTR(authentication_string,1,3), LPAD(CONV(SUBST
 [^100]: Example password: `hashcat123456`
 [^101]: Module usage notice: `You can use https://github.com/hashcat/hashcat/blob/master/tools/cachedata2hashcat.py to extract the hashes`
 [^102]: Example password: `Openwall123`
-[^103]: Module usage notice: `This mode reads the $dashlane$ line of john's dashlane2john.py unchanged, for the local files of Dashlane 4, the .aes databases and a .dash archive. Dashlane 6 and the web extension use Argon2d in a KWC3 blob and are not covered. Only the first 128 bytes of the data field are read`
+[^103]: Module usage notice: `This mode reads the $dashlane$ line of john's dashlane2john.py unchanged, for the local files of Dashlane 4, the .aes databases and a .dash archive. The web extension and the newer clients use Argon2d flexible payloads, which are hash-mode 49500 (tools/dashlane-argon2d2hashcat.py). Only the first 128 bytes of the data field are read`
 [^104]: Example password: `IOIO13`
 [^105]: Module usage notice: `This mode searches for the salt of a Hashids encoder, the password being the salt. The line is $hashids$<min_length>*<alphabet as hex, empty for the default alphabet>*<the encoded numbers, separated by commas>*<the hashid>, so the numbers behind one hashid have to be known, for example a record id seen beside its hashid. The salt and the alphabet are taken as bytes, which is what the Hashids libraries do for ASCII. An alphabet with multibyte characters does not work, since the libraries count each of those as one symbol. Hashids reads only the start of the salt, one character fewer than the alphabet holds, so any salt with the same start cracks the line`
 [^106]: Example password: `testpass`
