@@ -16,9 +16,27 @@ from lib.test_helpers import random_number, runtime_iterations
 
 # Jaxx Liberty wallet record: key = PBKDF2-HMAC-SHA256(password, sb, 5000, 32),
 # et = AES-256-GCM(key, iv) over the BIP39 entropy hex. A crack is the GCM tag
-# matching, which is exact. Hash line: $jaxx$<sb_b64>$<iv_b64>$<ct+tag_b64>
+# matching, which is exact. 5000 is the default; an optional rounds= field in
+# the line sets another count. Hash line: $jaxx$[rounds=<n>$]<sb_b64>$<iv_b64>$<ct+tag_b64>
 
-ROUNDS = runtime_iterations(5000, initial=1)
+
+def module_test_properties():
+  return {
+    'constraints': {
+      'pure': {
+        'password_length': [0, 256],
+        'salt_length': [12, 128],
+      },
+      'optimized': None,
+      'combined_length': None,
+    },
+    'runtime': {'limit': 2, 'copy_hash': True},
+    'normal': {'parameters': {'iterations': 5000}},
+  }
+
+
+ITERATION_DEFAULTS = module_test_properties()['normal']['parameters']
+ROUNDS = runtime_iterations(ITERATION_DEFAULTS['iterations'], initial=1)
 
 
 def _make_hash(word, salt):
@@ -39,20 +57,6 @@ def _make_hash(word, salt):
     base64.b64encode(sb).decode(),
     base64.b64encode(iv).decode(),
     base64.b64encode(ct + tag).decode())
-
-
-def module_test_properties():
-  return {
-    'constraints': {
-      'pure': {
-        'password_length': [0, 256],
-        'salt_length': [12, 128],
-      },
-      'optimized': None,
-      'combined_length': None,
-    },
-    'runtime': {'limit': 2},
-  }
 
 
 def module_generate_hash(word, salt=None):
