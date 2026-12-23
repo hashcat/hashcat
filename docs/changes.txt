@@ -4,15 +4,108 @@
 ## New Hash Modes
 ##
 
+- Added mode 2310: OpenSSL enc (AES-CBC, PBKDF2-HMAC-SHA256)
+- Added mode 18410: Open Document Format (ODF) wholesome encryption (SHA-256, Argon2id, AES-256-GCM)
+- Added mode 23410: Bitwarden Server / Vaultwarden (PBKDF2-HMAC-SHA256)
+- Added mode 23411: Bitwarden Server (PBKDF2-HMAC-SHA512)
+- Added mode 23420: Bitwarden PIN (PBKDF2-HMAC-SHA256)
+- Added mode 23421: Bitwarden PIN (Argon2id)
+- Added mode 23422: Bitwarden PIN envelope (Argon2id)
+- Added mode 23423: Bitwarden PIN envelope (PBKDF2-HMAC-SHA256)
+- Added mode 25410: PDF 1.1 - 1.6 (Acrobat 2 - 8) w/ RC4-40 - user and owner pass
+- Added mode 29400: VeraCrypt Argon2id + XTS 512/1024/1536 bit
+- Added mode 36420: GNOME Keyring (SHA-256 iterated, AES-128-CBC)
 - Added mode 40177: Microsoft ConfigMgr (SCCM) Media Variables (AES-128)
 - Added mode 40178: Microsoft ConfigMgr (SCCM) Media Variables (AES-256)
+- Added mode 40179: Apache Shiro 1 SHA-256
+- Added mode 47100: SAP SQL Anywhere 17
+- Added mode 47200: WD Security (JMS538S, INIC-1607E, OXUF943SE bridge)
+- Added mode 47300: restic Repository (scrypt, Poly1305-AES)
+- Added mode 47400: BorgBackup 1.x (PBKDF2-HMAC-SHA256, AES-256-CTR, HMAC-SHA256)
+- Added mode 47500: rclone Configuration (SHA-256, XSalsa20-Poly1305)
+- Added mode 47600: Cryptomator Vault (scrypt, AES Key Wrap)
+- Added mode 47700: mRemoteNG Connections File (PBKDF2-HMAC-SHA1, AES-256-GCM)
+- Added mode 47800: age Encrypted File, passphrase (scrypt, ChaCha20-Poly1305)
+- Added mode 47900: Aegis Authenticator Vault (scrypt, AES-256-GCM)
+- Added mode 48000: 2FAS Authenticator Backup (PBKDF2-HMAC-SHA256, AES-256-GCM)
+- Added mode 48100: Kopia Repository (scrypt, HKDF-SHA256, AES-256-GCM)
+- Added mode 48200: Matrix Secret Storage Passphrase (PBKDF2-HMAC-SHA512, AES-256-CTR, HMAC-SHA256)
+- Added mode 48300: FileZilla Client Master Password (PBKDF2-HMAC-SHA256, X25519)
+- Added mode 48400: WinSCP Master Password (PBKDF2-HMAC-SHA1, AES-256-CTR, HMAC-SHA1)
+- Added mode 48500: andOTP Backup (PBKDF2-HMAC-SHA1, AES-256-GCM)
+- Added mode 48600: Matrix Megolm Key Export (PBKDF2-HMAC-SHA512, AES-256-CTR, HMAC-SHA256)
+- Added mode 48700: Joplin E2EE Master Key (PBKDF2-HMAC-SHA512, AES-256-GCM)
+- Added mode 48800: Inno Setup 6.4+ (PBKDF2-HMAC-SHA256, XChaCha20)
+- Added mode 48900: Evernote Encrypted Note Text (PBKDF2-HMAC-SHA256, AES-128-CBC, HMAC-SHA256)
+- Added mode 49000: Threema ID Backup (PBKDF2-HMAC-SHA256, XSalsa20)
+- Added mode 49100: Standard Notes 004 Root Key (Argon2id, XChaCha20-Poly1305)
+- Added mode 49200: Threema Safe (scrypt)
+- Added mode 49300: Wire Backup (Argon2id, XChaCha20-Poly1305)
+- Added mode 49400: Signal Android Backup (SHA512, HMAC-SHA256)
+- Added mode 49500: Dashlane (Argon2d, AES-256-CBC, HMAC-SHA256)
+- Added mode 49600: Picocrypt (Argon2id, SHA3-512)
+- Added mode 49700: Apple Encrypted Archive (scrypt, HMAC-SHA256)
+- Added mode 49800: WPA3-SAE Hunting and Pecking PWE (HMAC-SHA256, P-256)
 
 ##
 ## New Features and Options
 ##
 
+## Candidate generation
+
+- Added "--reject-masks" to reject "-S" candidates that a finished mask attack has already tried,
+  before the device or the brain sees them
+
+## Runtime control and reporting
+
 - Added "--plugins-dir" to select a custom directory for modules, bridges and feeds for the current
   run
+
+## Extraction tools
+
+- Added "tools/2fas2hashcat.py" for mode 48000 (2FAS Authenticator Backup)
+- Added "tools/aea2hashcat.py" for mode 49700 (Apple Encrypted Archive)
+- Added "tools/aegis2hashcat.py" for mode 47900 (Aegis Authenticator Vault)
+- Added "tools/age2hashcat.py" for mode 47800 (age Encrypted File)
+- Added "tools/andotp2hashcat.py" for mode 48500 (andOTP Backup)
+- Added "tools/bitwardenserver2hashcat.py" for modes 23410 and 23411 (Bitwarden Server /
+  Vaultwarden)
+- Added "tools/borg2hashcat.py" for mode 47400 (BorgBackup 1.x)
+- Added "tools/cryptomator2hashcat.py" for mode 47600 (Cryptomator Vault)
+- Added "tools/dashlane-argon2d2hashcat.py" for mode 49500 (Dashlane)
+- Added "tools/evernote2hashcat.py" for mode 48900 (Evernote Encrypted Note Text)
+- Added "tools/filezilla2hashcat.py" for mode 48300 (FileZilla Client Master Password)
+- Added "tools/innosetup2hashcat.py" for mode 48800 (Inno Setup 6.4+)
+- Added "tools/joplin2hashcat.py" for mode 48700 (Joplin E2EE Master Key)
+- Added "tools/keyring2hashcat.py" for mode 36420 (GNOME Keyring)
+- Added "tools/kopia2hashcat.py" for mode 48100 (Kopia Repository)
+- Added "tools/matrixssss2hashcat.py" for mode 48200 (Matrix Secret Storage Passphrase)
+- Added "tools/megolm2hashcat.py" for mode 48600 (Matrix Megolm Key Export)
+- Added "tools/mremoteng2hashcat.py" for mode 47700 (mRemoteNG Connections File)
+- Added "tools/odf2hashcat.py" for mode 18410 (Open Document Format (ODF) wholesome encryption)
+- Added "tools/picocrypt2hashcat.py" for mode 49600 (Picocrypt)
+- Added "tools/rclone2hashcat.py" for mode 47500 (rclone Configuration)
+- Added "tools/restic2hashcat.py" for mode 47300 (restic Repository)
+- Added "tools/samourai2hashcat.py" for Samourai Wallet and Ashigaru backups (modes 2310 and 15200)
+- Added "tools/signalbackup2hashcat.py" for mode 49400 (Signal Android Backup)
+- Added "tools/standardnotes2hashcat.py" for mode 49100 (Standard Notes 004 Root Key)
+- Added "tools/threema2hashcat.py" for mode 49000 (Threema ID Backup)
+- Added "tools/threemasafe2hashcat.py" for mode 49200 (Threema Safe)
+- Added "tools/wd2hashcat.py" for mode 47200 (WD Security)
+- Added "tools/winscp2hashcat.py" for mode 48400 (WinSCP Master Password)
+- Added "tools/wire2hashcat.py" for mode 49300 (Wire Backup)
+- Added "--pin" to "tools/bitwarden2hashcat.py" to write hash lines for modes 23420 to 23423 from
+  the PIN unlock data of every account in a desktop, CLI or browser extension store
+- Added "--pbkdf2", "--iter", "--saltlen" and "--nosalt" to "tools/openssl2hashcat.py" for files
+  written by openssl enc using PBKDF2 (mode 2310)
+- Added "--pim" to "tools/veracrypt2hashcat.py" for VeraCrypt volumes created with Argon2id and a
+  PIM (mode 29400)
+
+## Documentation
+
+- Added a section to "docs/hashcat-fpga-setup.md" explaining how to switch a PCIe board to a new
+  design without a reboot by removing the device and rescanning the PCI bus, and when a reboot is
+  still needed
 
 ##
 ## Performance
@@ -33,10 +126,52 @@ Results depend on the device, runtime and workload.
 - Increased the speed of hash-modes 30901 through 30906 for Bitcoin raw private keys by deriving the
   public key using a fixed-base comb method with a table of generator multiples instead of
   double-and-add. On a Radeon Pro W7800, hash-mode 30901 runs at about 10 times its previous speed
+- Increased the speed of hash-modes 17060 and 17070 when the combined length of the salt and
+  password divides a SHA block size. With an eight-byte salt, this is true for password lengths 0,
+  8, 24 and 56. On an RTX 4090, hash-mode 17070 gains 53% and hash-mode 17060 gains 16%
+- Increased the speed of the secp256k1-based hash-modes on NVIDIA GPUs by computing the field
+  multiplication with PTX carry chains. On an RTX 4090, hash-mode 36000 gains 53%, hash-modes 30901
+  and 30902 gain 36-39% and 20-22%, and an attack with hash-mode 36001 gains 52%
+- Increased the speed of hash-modes 36000 and 36001 by running the BIP39 PBKDF2 rounds through the
+  shared PBKDF2-HMAC-SHA512 loop. On an RTX 4090 with the secp256k1 change above in place, hash-mode
+  36000 gains 8% and an attack with hash-mode 36001 gains 5%
+- Improved candidate batch filling for slow hashes under "--brain-client", where a high reject rate
+  left every batch barely half full
+- Improved "-S" attacks that reject many candidates without the brain, by filling each batch before
+  it is launched
+- Reduced the time spent at startup and exit by waking the backend watchdog, the status monitor and
+  the outfile check thread when they are stopped instead of letting them finish a 100 ms sleep, and
+  by not writing the restore file one last time when every hash is cracked. On an RTX 4090, a run
+  that cracks a single MD5 hash ends about 0.13 s sooner
+- Increased the speed of the potfile check at startup by using all CPU threads. On an i7-14700K,
+  checking 1,000,000 hashes against a 1,000,000 line potfile takes 0.075 s instead of 0.324 s
+- Increased the speed of sorting hash lists of 65,536 to 1,048,576 hashes by using the radix sort
+  for them, as for larger lists
 
 ##
 ## Improvements
 ##
+
+## Hash modes and kernels
+
+- Changed hc_swap32() on NVIDIA OpenCL to the per-lane form, which the compiler folds to the same
+  prmt.b32 instruction previously written by hand in the removed NVIDIA byte swap asm
+
+## Backends and devices
+
+- Measure free memory on unified-memory OpenCL devices instead of deriving it from physical memory
+  size. The old calculation caused memory-hard attacks to be refused even when enough memory was
+  free
+
+## Paths, startup and interface
+
+- Added a notice to stderr when collecting the options of the hash-mode plugins takes longer than
+  two seconds and stderr is a terminal
+
+## Builds and packaging
+
+- Kept compiled kernels and the module options cache across rebuilds that do not change how kernels
+  are compiled. Two builds of one commit are now identical without "SOURCE_DATE_EPOCH"
 
 ## Plugins and libhashcat
 
@@ -67,12 +202,21 @@ Results depend on the device, runtime and workload.
 - Fixed a crash during hash-mode autodetection for hccapx files with more than 10 records
 - Fixed LM hashes with an empty half being counted as cracked twice when already listed in the
   potfile, resulting in a skipped attack and a memory leak
+- Fixed PDF hash-modes 10400, 10410, 10420, 10500 and 10510 failing to crack hashes on Windows when
+  the permission value P is written unsigned
+- Fixed hash-mode 25400 refusing every hash line whose permission value P is written unsigned
+- Fixed hash-mode 25400 omitting the separator before a user password in a hash line, so "--show"
+  could not find the hash in the potfile and a later run cracked it again
 
 ## Attack modes and rules
 
 - Fixed a crash after the "Insufficient memory available" error when a buffer could not be expanded
   while loading rules, tuning files, module options, wordlist or "--outfile-check-dir" directories,
   or the table, tokenmask, PCFG and wordlist feeds
+- Fixed a memory leak of the file names when a wordlist directory is used with "--loopback",
+  "--induction-dir" or -a 9
+- Fixed hash-mode 75000 missing every hash but the first in an association attack (-a 9) by refusing
+  -a 9 on the FPGA bcrypt bridge
 
 ## Backends and devices
 
@@ -86,12 +230,39 @@ Results depend on the device, runtime and workload.
   error "Not enough allocatable device memory for this hashlist/ruleset". They calculated the launch
   size before sizing the rules and hashlist buffers and reserved too little memory for the scratch
   space that the runtime allocates on the first launch
+- Fixed a memory leak of the hardware monitor device table on systems where hashcat finds no sensor
+  interface
+- Fixed memory leaks and a possible buffer overflow when loading the NVML library through its
+  registry path on Windows
+- Fixed a segfault when the backend device tables cannot be allocated. The run now stops with an
+  error
 
 ## Paths, startup and interface
 
 - Fixed hashcat refusing to start when the working directory path was 255 bytes or longer
 - Fixed the wordlist feed using a temporary file outside the cache directory to write its seek
   database when the "--cache-path" value was 964 bytes or longer
+- Fixed kernel caching failures for some "--cache-path" values longer than 255 bytes and truncation
+  of those paths in the kernel build table
+- Fixed mask attacks failing to open hashcat.hcstat2 when hashcat runs from a directory whose path
+  is longer than 239 characters
+- Fixed the first launch of hashcat from a freshly unpacked Windows package taking around 25 seconds
+  without output while every hash-mode plugin was loaded. The 7z archive now ships the module
+  options cache. The zip archive does not include the cache because the extractors built into
+  Windows do not restore the file times used to validate it
+- Fixed hashcat loading every hash-mode plugin before producing output for "--version" or "-V" when
+  either option is the whole command line
+- Fixed hashcat hanging on a damaged .xz, .zst or .gz hash file, potfile, mask file or keyboard
+  layout mapping by rejecting the damaged file with an error that names it
+- Fixed hashcat loading only the available part of a truncated .gz, .xz or .zst hash file, potfile,
+  rule or mask file instead of refusing it
+- Fixed a one-byte heap buffer underwrite in the pidfile running-instance check when readlink() on
+  "/proc/<pid>/exe" or "/proc/self/exe" fails, for example when the process exits between the probe
+  and the call
+- Fixed a crash when loading more than 1,048,576 hashes containing empty or rejected lines, for
+  example with "--username"
+- Fixed the "Hashes:" line reporting the number of unique hashes as the number loaded for hash lists
+  sorted with the radix sort
 
 ## Outfiles and restore files
 
@@ -104,6 +275,20 @@ Results depend on the device, runtime and workload.
   rejecting a restore file that was too old
 - Fixed "--restore" printing truncated or split arguments from restore files with incomplete or
   overly long argument lines
+- Fixed a memory leak of the file names found in "--outfile-check-dir" on every scan of the
+  directory
+
+## Extraction tools
+
+- Fixed "tools/bitwarden2hashcat.py" writing uncrackable hash-mode 23400 hashes for Argon2id
+  accounts and for Firefox vaults whose email length is a multiple of eight
+- Fixed "tools/keybag2hashcat.py" looping forever on a truncated keybag and failing with a KeyError
+  on one that holds fewer than ten class keys
+- Fixed "tools/securenotes2hashcat.pl" writing hashes that hashcat refuses for password-protected
+  notes that have no salt, no wrapped key or no iteration count
+- Fixed "tools/veeamvbk2hashcat.py" missing the crypto blob or printing a truncated salt when the
+  blob straddles a boundary between the 128 KiB chunks the tool reads
+- Fixed "tools/vmwarevmx2hashcat.py" raising NameError instead of naming a .vmx file it cannot read
 
 ## Brain and build
 
@@ -113,6 +298,7 @@ Results depend on the device, runtime and workload.
 - Fixed the Linux SIMD bridges being built with -mavx2 on ARM hosts
 - Fixed "make" failing to rebuild after a compiler or flag change, such as when running "make
   DEBUG=2"
+- Fixed "tools/package_bin.sh" producing no archive at all when the Rust plugin was not built
 
 
 * changes v8.0.0 -> v8.1.0
