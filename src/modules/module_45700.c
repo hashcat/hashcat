@@ -104,7 +104,8 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
   token.len_min[1] = 16;  // 12B -> 16 b64 chars
   token.len_max[1] = ((JAXX_SALT_MAX * 8) / 6) + 3;
   token.attr[1]    = TOKEN_ATTR_VERIFY_LENGTH
-                   | TOKEN_ATTR_VERIFY_BASE64A;
+                   | TOKEN_ATTR_VERIFY_BASE64A
+                   | TOKEN_ATTR_OPTIONAL_ROUNDS;
 
   token.sep[2]     = '$';
   token.len_min[2] = 16;  // 12B -> 16 chars
@@ -126,9 +127,18 @@ static int module_hash_decode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   size_t tmp_len = 0;
 
-  // iter - fixed, no rounds field in the line
+  // iter
 
   salt->salt_iter = ROUNDS_JAXX - 1;
+
+  if (token.opt_len != -1)
+  {
+    const u32 iter = hc_strtoul ((const char *) token.opt_buf + 7, NULL, 10); // 7 = "rounds="
+
+    if (iter < 1) return (PARSER_SALT_ITERATION);
+
+    salt->salt_iter = iter - 1;
+  }
 
   // salt (sb): 12..128B
 
@@ -266,11 +276,19 @@ static int module_hash_encode (MAYBE_UNUSED const hashconfig_t *hashconfig, MAYB
 
   u8 *out_buf = (u8 *) line_buf;
 
-  return snprintf ((char *) out_buf, line_size, "%s%s$%s$%s",
-    SIGNATURE_JAXX,
-    salt_buf,
-    iv_buf,
-    ct_buf);
+  if (salt->salt_iter + 1 != ROUNDS_JAXX)
+    return snprintf ((char *) out_buf, line_size, "%srounds=%d$%s$%s$%s",
+      SIGNATURE_JAXX,
+      salt->salt_iter + 1,
+      salt_buf,
+      iv_buf,
+      ct_buf);
+  else
+    return snprintf ((char *) out_buf, line_size, "%s%s$%s$%s",
+      SIGNATURE_JAXX,
+      salt_buf,
+      iv_buf,
+      ct_buf);
 }
 
 #include "hooks_common.c"
