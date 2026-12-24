@@ -427,13 +427,17 @@ static u32 rar30_rgb_guess (const u32 left, const u32 up, const u32 up_left)
 
 // The RGB filter: the block holds the three bytes of each pixel as three planes of the bytes less
 // that guess, with red and blue less green. r0 is the length of a line plus 3, red_at the byte of
-// a pixel red is in.
+// a pixel red is in. A line holds one pixel or more and no part of one: with another length the
+// bytes above a byte are in a plane that is not rebuilt yet, or are the byte itself, and the block
+// would come out as whatever the memory held before.
 
 static u8 *rar30_filter_rgb (u8 *mem, const u32 size, const u32 r0, const u32 red_at)
 {
   const u32 line = r0 - 3;
 
   if ((size > RAR30_FILTER_MEM / 2) || (size < 3) || (line > size) || (red_at > 2)) return NULL;
+
+  if ((line == 0) || ((line % 3) != 0)) return NULL;
 
   u8 *img = &mem[size];
 
