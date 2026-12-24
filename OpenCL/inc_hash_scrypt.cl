@@ -745,12 +745,21 @@ DECLSPEC void scrypt_coop_smix_init (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc,
 #define SCRYPT_COOP_LDS_X
 #endif
 
+// At r=16, where X alone does not fit in registers, the walk below measured 17 percent slower a loop
+// launch than the one it replaces on sm_89. Giving it an entry point of its own cuts the stack frame
+// from 824 to 336 bytes without recovering the time, so the cost is not the spill. It is also
+// slower under NVIDIA's OpenCL at r=8 as well.
+
+#if defined IS_CUDA && (SCRYPT_R <= 8)
+#define SCRYPT_COOP_T0
+#endif
+
 // At TMTO 0 nothing is ever replayed, so the element read from V is BlockMix's input and nothing
 // else. It is XORed into X as it is read rather than living in a second array across the walk, and
 // with the replay go the mask and the vote of scrypt_coop_smix_loop (). A lane holds 8r words across
 // an iteration here rather than twice that, and runs neither the mask nor the vote.
 
-#ifndef SCRYPT_COOP_LDS_X
+#if defined SCRYPT_COOP_T0
 
 DECLSPEC void scrypt_coop_smix_loop_t0 (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc, const u32 q, const bool active, const u32 n, const u64 loop_cnt)
 {
@@ -1044,7 +1053,7 @@ DECLSPEC void scrypt_smix_loop_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, 
 
     GLOBAL_AS hc_uint4_t *Vc = scrypt_v_candidate (V0, V1, V2, V3, (active == true) ? c : 0, n, tmto);
 
-    #ifndef SCRYPT_COOP_LDS_X
+    #if defined SCRYPT_COOP_T0
     if (tmto == 0)
     {
       scrypt_coop_smix_loop_t0 (P, Vc, lid & 3, active, n, loop_cnt);
