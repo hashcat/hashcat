@@ -4865,7 +4865,9 @@ typedef struct module_option
 // loop kernels, where several candidates share a work group, and 0 keeps the whole work group per
 // candidate that OPTS_TYPE_THREAD_MULTI_DISABLE gives. loop_launches is how many launches of that
 // loop kernel one candidate's whole run costs, the other kernels it needs counted as their share of
-// that, so that the time of one launch makes a speed.
+// that, so that the time of one launch makes a speed. loop_iters is the most iterations one loop
+// launch runs whatever kernel_loops asks, and 0 means kernel_loops. Autotune reads it from the first
+// variant only, so every variant in a list has to give the same value.
 
 typedef struct tune_variant
 {
@@ -4874,6 +4876,7 @@ typedef struct tune_variant
   u32    loop_phases;
   u32    loop_lanes;
   double loop_launches;
+  u32    loop_iters;
 
 } tune_variant_t;
 

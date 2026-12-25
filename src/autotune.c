@@ -1750,6 +1750,8 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
 
   tune_variant_t variants[TUNE_VARIANTS_MAX];
 
+  memset (variants, 0, sizeof (variants));
+
   const u32 variants_cnt = module_ctx->module_tune_variants (hashconfig, user_options, user_options_extra, hashes, device_param, variants, TUNE_VARIANTS_MAX);
 
   if (variants_cnt == 0) return 0;
@@ -1806,9 +1808,15 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
   const u32 loop_phases_sav = device_param->kernel_loop_phases;
   const u32 loop_lanes_sav  = device_param->kernel_loop_lanes;
 
-  const u32 kernel_loops_probe = MAX (kernel_loops / AUTOTUNE_VARIANT_PROBE, 1);
+  // A launch runs no more than loop_iters iterations, whatever kernel_loops asks. scrypt runs the
+  // lesser of N and 2048, so at N=512 a launch of 2048 loops does 512 and a probe of 128 does a
+  // quarter of the launch, not a sixteenth.
 
-  const double probe_scale = (double) kernel_loops / kernel_loops_probe;
+  const u32 kernel_loops_eff = (variants[0].loop_iters > 0) ? MIN (kernel_loops, variants[0].loop_iters) : kernel_loops;
+
+  const u32 kernel_loops_probe = MAX (kernel_loops_eff / AUTOTUNE_VARIANT_PROBE, 1);
+
+  const double probe_scale = (double) kernel_loops_eff / kernel_loops_probe;
 
   double rate_probe[TUNE_VARIANTS_MAX];
   double msec_probe[TUNE_VARIANTS_MAX];
@@ -1842,7 +1850,7 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
 
   double rate_best = 0;
 
-  const u32 kernel_loops_cut = MAX (kernel_loops / AUTOTUNE_VARIANT_CUT, 1);
+  const u32 kernel_loops_cut = MAX (kernel_loops_eff / AUTOTUNE_VARIANT_CUT, 1);
 
   for (u32 round = 0; round < 2; round++)
   {
@@ -1858,7 +1866,7 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
       device_param->kernel_loop_phases       = variants[i].loop_phases;
       device_param->kernel_loop_lanes        = variants[i].loop_lanes;
 
-      u32 kernel_loops_run = kernel_loops;
+      u32 kernel_loops_run = kernel_loops_eff;
 
       const double msec_full = msec_probe[i] * probe_scale;
 
@@ -1873,14 +1881,14 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
           continue;
         }
 
-        const u32 kernel_loops_long = (u32) (kernel_loops * (AUTOTUNE_VARIANT_LONG / msec_full));
+        const u32 kernel_loops_long = (u32) (kernel_loops_eff * (AUTOTUNE_VARIANT_LONG / msec_full));
 
         kernel_loops_run = MAX (kernel_loops_long, kernel_loops_cut);
       }
 
       const double exec_msec = try_run_kern (hashcat_ctx, device_param, kern_run_loop, variants[i].kernel_accel, kernel_loops_run, kernel_threads);
 
-      const double exec_rate = autotune_variant_rate (hashcat_ctx, device_param, &variants[i], kernel_threads, exec_msec * ((double) kernel_loops / kernel_loops_run));
+      const double exec_rate = autotune_variant_rate (hashcat_ctx, device_param, &variants[i], kernel_threads, exec_msec * ((double) kernel_loops_eff / kernel_loops_run));
 
       rate[i] = (round == 0) ? exec_rate : MAX (rate[i], exec_rate);
 
