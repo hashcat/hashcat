@@ -383,6 +383,21 @@ void *hc_dev_kern_arg_pool (hc_device_param_t *device_param, const u32 i)
   return &device_param->d_pcfg_pool[i];
 }
 
+// Bind a buffer to an argument of an OpenCL kernel. A buffer the attack does not need is never created, so
+// its handle is empty. OpenCL allows an empty handle here, clvk refuses it. The kernel does not touch such
+// an argument, so it gets a buffer that always exists instead.
+
+static int opencl_set_kernel_arg_buf (hashcat_ctx_t *hashcat_ctx, const hc_device_param_t *device_param, cl_kernel kernel, const u32 idx, const void *arg)
+{
+  const cl_mem *mem = (const cl_mem *) arg;
+
+  if (*mem == NULL) mem = &device_param->d_buf[HC_DEV_BUF_KERNEL_PARAM].opencl;
+
+  const int rc = hc_clSetKernelArg (hashcat_ctx, kernel, idx, sizeof (cl_mem), mem);
+
+  return rc;
+}
+
 // The queue a launch is put on and the events that time it. Metal and OpenCL create neither: a
 // Metal command queue comes with the device and an OpenCL event comes out of the enqueue call.
 //
@@ -5072,7 +5087,7 @@ int run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, con
 
     for (u32 i = 0; i <= kernel_params_max; i++)
     {
-      if (hc_clSetKernelArg (hashcat_ctx, opencl_kernel, i, sizeof (cl_mem), device_param->kernel_params[i]) == -1) return -1;
+      if (opencl_set_kernel_arg_buf (hashcat_ctx, device_param, opencl_kernel, i, device_param->kernel_params[i]) == -1) return -1;
     }
 
     // A CPU device has no idle device to wait for.
@@ -14760,26 +14775,6 @@ static int backend_session_setup_kernel_types (hashcat_ctx_t *hashcat_ctx, hc_de
   const hashconfig_t   *hashconfig   = hashcat_ctx->hashconfig;
   const user_options_t *user_options = hashcat_ctx->user_options;
 
-  if (device_param->is_opencl == true)
-  {
-    // GPU autotune init
-
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_ATINIT], 0, sizeof (cl_mem),   device_param->kernel_params_atinit[0]) == -1) return -1;
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_ATINIT], 1, sizeof (cl_ulong), device_param->kernel_params_atinit[1]) == -1) return -1;
-
-    // GPU utf8 to utf16le init
-
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_UTF8TOUTF16LE], 0, sizeof (cl_mem),   device_param->kernel_params_utf8toutf16le[0]) == -1) return -1;
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_UTF8TOUTF16LE], 1, sizeof (cl_ulong), device_param->kernel_params_utf8toutf16le[1]) == -1) return -1;
-
-    // GPU decompress
-
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 0, sizeof (cl_mem),   device_param->kernel_params_decompress[0]) == -1) return -1;
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 1, sizeof (cl_mem),   device_param->kernel_params_decompress[1]) == -1) return -1;
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 2, sizeof (cl_mem),   device_param->kernel_params_decompress[2]) == -1) return -1;
-    if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_DECOMPRESS], 3, sizeof (cl_ulong), device_param->kernel_params_decompress[3]) == -1) return -1;
-  }
-
   char kernel_name[64] = { 0 };
 
   if (hashconfig->attack_exec == ATTACK_EXEC_INSIDE_KERNEL)
@@ -15020,9 +15015,11 @@ static int backend_session_setup_kernel_types (hashcat_ctx_t *hashcat_ctx, hc_de
 
       if (device_param->is_opencl == true)
       {
-        for (u32 i = 0; i < 5; i++)
+        // 0 and 1 have no buffer yet and are bound later, a NULL placeholder is refused by clvk
+
+        for (u32 i = 2; i < 5; i++)
         {
-          if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_AMP], i, sizeof (cl_mem), device_param->kernel_params_amp[i]) == -1) return -1;
+          if (opencl_set_kernel_arg_buf (hashcat_ctx, device_param, device_param->opencl_kernel[HC_DEV_KERN_AMP], i, device_param->kernel_params_amp[i]) == -1) return -1;
         }
 
         for (u32 i = 5; i < 6; i++)
@@ -17997,6 +17994,10 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
         {
           for (u32 i = 0; i < 3; i++)
           {
+            // no buffer yet, bound later
+
+            if (device_param->kernel_params_mp[i] == NULL) continue;
+
             if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_MP], i, sizeof (cl_mem), device_param->kernel_params_mp[i]) == -1) return -1;
           }
         }
@@ -18017,9 +18018,15 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
 
         if (device_param->is_opencl == true)
         {
-          for (u32 i = 0; i < 3; i++)
+          // 0 of mp_l has no buffer yet and is bound later
+
+          for (u32 i = 1; i < 3; i++)
           {
             if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_MP_L], i, sizeof (cl_mem), device_param->kernel_params_mp_l[i]) == -1) return -1;
+          }
+
+          for (u32 i = 0; i < 3; i++)
+          {
             if (hc_clSetKernelArg (hashcat_ctx, device_param->opencl_kernel[HC_DEV_KERN_MP_R], i, sizeof (cl_mem), device_param->kernel_params_mp_r[i]) == -1) return -1;
           }
         }
