@@ -11,6 +11,7 @@
 #include "shared.h"
 #include "path.h"
 #include "folder.h"
+#include "filehandling.h"
 #include "rp.h"
 #include "mpsp.h"
 #include "wordlist.h"
@@ -893,6 +894,38 @@ static void generic_instance_destroy (hashcat_ctx_t *hashcat_ctx, generic_ctx_t 
 // all address those arguments by position, so moving every index by one to make room for a plugin
 // name changes what all of them see.
 
+// A .hcwl container (built by tools/hcwl.c) is read by the hcwl feed instead of the wordlist feed. The
+// .hcwl name is the hint that it might be one and the HCWL magic is the confirmation, so a file that
+// only shares the name is still read as a plain wordlist rather than refused.
+
+static bool generic_source_is_hcwl (const char *path)
+{
+  if (path == NULL) return false;
+
+  const size_t len = strlen (path);
+
+  if (len < 5) return false;
+
+  // Case-insensitive ".hcwl" suffix test, so a container is still recognized on a case-insensitive
+  // filesystem; ORing 0x20 lower-cases the ASCII letters without pulling in a locale-dependent tolower.
+
+  const char *ext = path + (len - 5);
+
+  if ((ext[0] != '.') || ((ext[1] | 0x20) != 'h') || ((ext[2] | 0x20) != 'c') || ((ext[3] | 0x20) != 'w') || ((ext[4] | 0x20) != 'l')) return false;
+
+  HCFILE fp;
+
+  if (hc_fopen (&fp, path, "rb") == false) return false;
+
+  char magic[4] = { 0 };
+
+  const size_t n = hc_fread (magic, 1, 4, &fp);
+
+  hc_fclose (&fp);
+
+  return (n == 4) && (memcmp (magic, "HCWL", 4) == 0);
+}
+
 static int generic_instance_open (hashcat_ctx_t *hashcat_ctx, const generic_role_t role, const int from, const int to)
 {
   generic_ctx_t        *generic_ctx        = &hashcat_ctx->generic_ctx[role];
@@ -909,6 +942,27 @@ static int generic_instance_open (hashcat_ctx_t *hashcat_ctx, const generic_role
   }
 
   generic_ctx->workv_owned = true;
+
+  // A single .hcwl container routes to the hcwl feed, which decodes it (on the host now, on the device
+  // later). Mixing a container with other sources in one instance is not handled yet; refuse it rather
+  // than hand the binary to the wordlist reader as text.
+
+  if ((to - from) == 1)
+  {
+    if (generic_source_is_hcwl (user_options_extra->hc_workv[from]) == true) generic_ctx->workv[0] = "hcwl";
+  }
+  else
+  {
+    for (int i = from; i < to; i++)
+    {
+      if (generic_source_is_hcwl (user_options_extra->hc_workv[i]) == true)
+      {
+        event_log_error (hashcat_ctx, "%s: a .hcwl container cannot yet be combined with other wordlists.", user_options_extra->hc_workv[i]);
+
+        return -1;
+      }
+    }
+  }
 
   const int rc = generic_instance_init (hashcat_ctx, generic_ctx, true);
 
@@ -1092,7 +1146,7 @@ int generic_ctx_base_round (hashcat_ctx_t *hashcat_ctx, const char *path)
     // Every phase of the autosplit form is named above, so what is left here is the form that was given
     // a wordlist to pair with the hashes by line number.
 
-    generic_ctx->workv[at++] = "wordlist";
+    generic_ctx->workv[at++] = (generic_source_is_hcwl (path) == true) ? "hcwl" : "wordlist";
     generic_ctx->workv[at++] = (char *) path;
   }
 

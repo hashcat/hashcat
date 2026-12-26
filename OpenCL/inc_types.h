@@ -2181,6 +2181,13 @@ typedef struct kernel_param
 
   u32 salts_cnt;            // 47
 
+  // hcwl fused decode (m04000_fcwl): the staged-word window [emit_lo, emit_lo + emit_cnt) this launch
+  // hashes, numbered within the staged block set. Added last so the fields above keep their positions.
+
+  u64 hcwl_emit_lo;         // 48
+  u64 hcwl_emit_cnt;        // 49
+  u64 hcwl_comp_bytes;      // 50
+
 } kernel_param_t;
 
 typedef struct salt
