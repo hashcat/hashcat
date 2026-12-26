@@ -32,7 +32,8 @@
 ## matrix entry carries a kind (opt, pure, bridge, container or edge). The test step
 ## below runs the one pass for its kind, so the kinds are parallel jobs rather
 ## than passes in one. The kernel kinds share the on-disk mode pool; container
-## has its own and runs once. A pull request is optimized only, for latency.
+## has its own and runs once. A pull request runs one kernel family per mode, for
+## latency: the optimized kernels, or the pure ones where a mode has no other.
 ##
 ## The per-mode timings ci_matrix.py balances the shards with live in the Actions
 ## cache and nowhere else. .github/workflows/keepalive.yml reads them on Thursdays
@@ -301,12 +302,15 @@ jobs:
           # the pure kernels, bridge runs --bridge (cracks each mode's own test oracle through the
           # Python bridge with no mode kernel), and container cracks the container files for the
           # TrueCrypt/VeraCrypt/CryptoLoop/LUKS modes. run_container_mode ignores -a and -t and uses
-          # the family's own fixed attack, so the container kind passes neither. A pull request is
-          # optimized only and a single hash, to keep its latency. Edge tests cover both kernel
-          # families and every vector width in one pass. Each mode is a test.py run of its own here,
-          # so --edge-all-scope keeps a slow mode to the whole word attacks, as a --edge run over
-          # every mode does.
-          if [ "$EVENT" = "pull_request" ]; then
+          # the family's own fixed attack, so the container kind passes neither. A pull request runs
+          # one kernel family per mode and a single hash, to keep its latency, so its pure shards
+          # hold only modes without an optimized kernel. Edge tests cover both kernel families and
+          # every vector width in one pass. Each mode is a test.py run of its own here, so
+          # --edge-all-scope keeps a slow mode to the whole word attacks, as a --edge run over every
+          # mode does.
+          if [ "$EVENT" = "pull_request" ] && [ "$KIND" = "pure" ]; then
+            OPTS="-a all -t single -P"
+          elif [ "$EVENT" = "pull_request" ]; then
             OPTS="-a all -t single"
           elif [ "$KIND" = "pure" ]; then
             OPTS="-a all -t all -P"

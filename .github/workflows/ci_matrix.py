@@ -48,14 +48,18 @@ MINIMAL_MODES  = [0, 100, 110, 400, 500, 2600, 3000, 3200, 6211, 11600, 13711, 1
 MINIMAL_WEIGHT = {14600: 12, 13711: 6, 3200: 4, 34100: 3, 29511: 3, 6211: 2, 14511: 2, 400: 2, 500: 2}
 MINIMAL_SHARDS = 6
 
+# The modes of that set without an optimized kernel run with the pure one, in shards of their own.
 
-def minimal_shards(n):
-    """Longest-processing-time bin-packing of MINIMAL_MODES into n shards balanced by MINIMAL_WEIGHT,
-    so the one heavy mode (14600) lands alone rather than stretching a shard it shares."""
+MINIMAL_PURE_SHARDS = 2
+
+
+def minimal_shards(modes, n):
+    """Longest-processing-time bin-packing of modes, taken from MINIMAL_MODES, into n shards balanced by
+    MINIMAL_WEIGHT, so the one heavy mode (14600) lands alone rather than stretching a shard it shares."""
     bins = [[] for _ in range(n)]
     load = [0] * n
 
-    for mode in sorted(MINIMAL_MODES, key=lambda m: MINIMAL_WEIGHT.get(m, 1), reverse=True):
+    for mode in sorted(modes, key=lambda m: MINIMAL_WEIGHT.get(m, 1), reverse=True):
         i = load.index(min(load))
         bins[i].append(mode)
         load[i] += MINIMAL_WEIGHT.get(mode, 1)
@@ -86,6 +90,20 @@ def host_engine(mode):
             _HOST_ENGINE[mode] = False
 
     return _HOST_ENGINE[mode]
+
+
+# test.py skips a mode whose test module declares no optimized kernel, unless it is run with -P. The
+# declaration is read as text, because the plan job has none of the packages the test modules import.
+NO_OPTIMIZED_KERNEL = re.compile(r"^\s*['\"]optimized['\"]\s*:\s*None\b", re.M)
+
+
+def pure_only(mode):
+    # True when the test module declares a pure kernel and no optimized one.
+    try:
+        with open("tools/test_modules/m%05d.py" % mode, encoding="utf-8") as fh:
+            return NO_OPTIMIZED_KERNEL.search(fh.read()) is not None
+    except OSError:
+        return False
 
 
 def mode_weight(mode):
@@ -342,8 +360,8 @@ def main():
     # from the on-disk mode pool. Edge uses that pool with more shards and covers both kernel families
     # in one pass. Container has its own pool and runs once, not per kernel kind.
     # --kinds picks the subset to emit, which is how a manual dispatch selects kinds with
-    # its checkboxes. It defaults to all five. A fuzz run has no kinds, and a pull request stays
-    # optimized only whatever is passed.
+    # its checkboxes. It defaults to all five. A fuzz run has no kinds, and a pull request runs one
+    # kernel family per mode whatever is passed.
     ALL_KINDS  = ("opt", "pure", "bridge", "container", "edge")
     test_kinds = list(ALL_KINDS)
 
@@ -444,19 +462,28 @@ def main():
 
             matrix = entries(kind, impacted, shared)
         else:
-            # A pull request stays optimized only, to keep its latency unchanged; the pure and
-            # bridge kinds are left to the weekly and manual runs.
-            matrix = test_matrix(pr_test_shards(impacted), ["opt"])
+            # A pull request runs one kernel family per mode, to keep its latency down: the optimized
+            # kernels, or the pure ones where a mode has no other. The pure kernels of a mode with both,
+            # and the bridge kind, are left to the weekly and manual runs.
+            pure = {m for m in impacted if pure_only(m)}
+            matrix = (test_matrix(pr_test_shards(impacted - pure), ["opt"])
+                      + test_matrix(pr_test_shards(pure), ["pure"]))
 
             if shared:
-                for i, shard in enumerate(minimal_shards(MINIMAL_SHARDS)):
-                    matrix.append({"name": f"minimal-{i}-opt", "shard": -1, "kind": "opt",
-                                   "modes": " ".join(str(m) for m in shard)})
+                # A container mode cracks a file whatever its test module declares, so it stays with opt.
+                minimal_pure = [m for m in MINIMAL_MODES if m not in cpool and pure_only(m)]
+                minimal_opt  = [m for m in MINIMAL_MODES if m not in minimal_pure]
+
+                for family, modes, count in (("opt", minimal_opt, MINIMAL_SHARDS),
+                                             ("pure", minimal_pure, MINIMAL_PURE_SHARDS)):
+                    for i, shard in enumerate(minimal_shards(modes, count)):
+                        matrix.append({"name": f"minimal-{i}-{family}", "shard": -1, "kind": family,
+                                       "modes": " ".join(str(m) for m in shard)})
 
         note = f"{len(impacted)} impacted modes"
 
         if shared:
-            note += (f", minimal full-test (test.py -M) in {MINIMAL_SHARDS} shards"
+            note += (f", minimal full-test (test.py -M) in {MINIMAL_SHARDS + MINIMAL_PURE_SHARDS} shards"
                      if kind == "test" else ", shared code changed")
 
         notes.append(note)
