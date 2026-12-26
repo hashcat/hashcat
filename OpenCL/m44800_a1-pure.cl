@@ -110,13 +110,7 @@ DECLSPEC bool bfe_check (PRIVATE_AS const u32 *w, const u32 pw_len, const u32 en
   BF_DECRYPT (pt[0], pt[1]);
   BF_DECRYPT (pt[2], pt[3]);
 
-  if (endian == 1)
-  {
-    pt[0] = hc_swap32_S (pt[0]);
-    pt[1] = hc_swap32_S (pt[1]);
-    pt[2] = hc_swap32_S (pt[2]);
-    pt[3] = hc_swap32_S (pt[3]);
-  }
+  const u32 byte_order = (endian == 1) ? 3 : 0;
 
   for (u32 pad = 0; pad < 8; pad++)
   {
@@ -124,7 +118,7 @@ DECLSPEC bool bfe_check (PRIVATE_AS const u32 *w, const u32 pw_len, const u32 en
 
     for (u32 j = 0; j < 16 - pad; j++)
     {
-      if (bfe_byte (pt, j) != bfe_byte (mk, 40 + pad + j))
+      if (bfe_byte (pt, j ^ byte_order) != bfe_byte (mk, 40 + pad + j))
       {
         ok = false;
 
@@ -136,7 +130,7 @@ DECLSPEC bool bfe_check (PRIVATE_AS const u32 *w, const u32 pw_len, const u32 en
 
     for (u32 j = 16 - pad; j < 16; j++)
     {
-      if (bfe_byte (pt, j) != 0)
+      if (bfe_byte (pt, j ^ byte_order) != 0)
       {
         ok = false;
 
