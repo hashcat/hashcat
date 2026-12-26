@@ -45,7 +45,9 @@
 #define SCRYPT_SALT_N (salt_bufs[0].scrypt_N)
 
 // The single-lane entry points that take SCRYPT_N and SCRYPT_TMTO as build constants stay for
-// plugins written against them.
+// plugins written against them. scrypt_smix_init () fills all of V in every launch, and so does
+// scrypt_smix_init_kernel_n (). A module whose kernel calls one of the two does not set
+// OPTS_TYPE_LOOP_PREPARE_CHUNKED.
 
 #ifndef SCRYPT_TMTO
 #define SCRYPT_TMTO 0

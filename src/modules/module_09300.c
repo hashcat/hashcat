@@ -40,6 +40,9 @@ static u64         module_kern_bits      (MAYBE_UNUSED const hashconfig_t *hashc
 
 static const char *SIGNATURE_CISCO9 = "$9$";
 
+// N is fixed at 16384 and r at 1, so a single loop_prepare launch is short here, and splitting it with
+// OPTS_TYPE_LOOP_PREPARE_CHUNKED only costs speed.
+
 static const u32 SCRYPT_THREADS = 32;
 
 #include "scrypt_common.c"

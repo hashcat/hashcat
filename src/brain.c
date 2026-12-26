@@ -379,7 +379,11 @@ u32 brain_compute_attack (hashcat_ctx_t *hashcat_ctx)
 
   paw64_update (&state, &opti_type, sizeof (opti_type));
 
-  const u64 opts_type = hashconfig->opts_type;
+  // OPTS_TYPE_LOOP_PREPARE_CHUNKED only decides how many launches some of the work is split into. The
+  // candidates are the same with it and without it, so it stays out and the scrypt modes keep the
+  // identity they had before they set it.
+
+  const u64 opts_type = hashconfig->opts_type & ~OPTS_TYPE_LOOP_PREPARE_CHUNKED;
 
   paw64_update (&state, &opts_type, sizeof (opts_type));
 

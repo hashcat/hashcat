@@ -487,7 +487,7 @@ static int selftest_run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *d
 
       if (hashconfig->kern_bits & KERN_BIT_LOOP_PREPARE)
       {
-        if (run_kernel (hashcat_ctx, device_param, KERN_RUN_2P, 0, 1, false, 0, false) == -1) return -1;
+        if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_2P, 0, 1, salt_buf->salt_iter, loop_step, false) == -1) return -1;
       }
 
       const u32 iter = salt_buf->salt_iter;
@@ -641,7 +641,7 @@ static int selftest_run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *d
 
       if (hashconfig->kern_bits & KERN_BIT_LOOP2_PREPARE)
       {
-        if (run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, 1, false, 0, false) == -1) return -1;
+        if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, 1, salt_buf->salt_iter2, loop_step, false) == -1) return -1;
       }
 
       if (hashconfig->kern_bits & KERN_BIT_LOOP2)
@@ -729,7 +729,7 @@ static int selftest_run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *d
 
       if (hashconfig->kern_bits & KERN_BIT_LOOP3_PREPARE)
       {
-        if (run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, 1, false, 0, false) == -1) return -1;
+        if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, 1, salt_buf->salt_iter3, loop_step, false) == -1) return -1;
       }
 
       if (hashconfig->kern_bits & KERN_BIT_LOOP3)

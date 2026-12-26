@@ -2827,7 +2827,7 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
         CALL_HOOK12
         COPY_HOOK_DATA_TO_DEVICE
         SALT_REPEATS (default 1):
-          RUN_PREPARE
+          RUN_PREPARE (in several launches with OPTS_TYPE_LOOP_PREPARE_CHUNKED)
           ITER_REPEATS:
             RUN_LOOP
             RUN_EXTENTED
@@ -2839,7 +2839,7 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
           COPY_HOOK_DATA_TO_DEVICE
         RUN_INIT2
         SALT_REPEATS (default 1):
-          RUN_PREPARE2
+          RUN_PREPARE2 (the same)
           ITER2_REPEATS:
             RUN_LOOP2
           COPY_BRIDGE_MATERIAL_TO_HOST
@@ -2934,7 +2934,7 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
 
         if (hashconfig->kern_bits & KERN_BIT_LOOP_PREPARE)
         {
-          if (run_kernel (hashcat_ctx, device_param, KERN_RUN_2P, pws_pos, pws_cnt, false, 0, is_autotune) == -1) return -1;
+          if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_2P, pws_pos, pws_cnt, hashes->salts_buf[salt_pos].salt_iter, device_param->kernel_loops, is_autotune) == -1) return -1;
         }
 
         if (true)
@@ -3074,7 +3074,7 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
 
         if (hashconfig->kern_bits & KERN_BIT_LOOP2_PREPARE)
         {
-          if (run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP2P, pws_pos, pws_cnt, false, 0, is_autotune) == -1) return -1;
+          if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP2P, pws_pos, pws_cnt, hashes->salts_buf[salt_pos].salt_iter2, device_param->kernel_loops, is_autotune) == -1) return -1;
         }
 
         if (hashconfig->kern_bits & KERN_BIT_LOOP2)
@@ -3155,7 +3155,7 @@ static int choose_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_
 
         if (hashconfig->kern_bits & KERN_BIT_LOOP3_PREPARE)
         {
-          if (run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP3P, pws_pos, pws_cnt, false, 0, is_autotune) == -1) return -1;
+          if (run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP3P, pws_pos, pws_cnt, hashes->salts_buf[salt_pos].salt_iter3, device_param->kernel_loops, is_autotune) == -1) return -1;
         }
 
         if (hashconfig->kern_bits & KERN_BIT_LOOP3)
@@ -4569,9 +4569,10 @@ int run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, con
     device_param->exec_us_prev_shape[slot] = exec_shape;
   }
 
-  // Only the loop launches of a slow hash run loop_cnt loops. A fast hash kernel ignores loop_cnt, which
-  // keeps whatever autotune left in it. A slow hash launch that passes no event_update is not a loop
-  // launch either. Every other launch therefore counts as having none.
+  // Only the launches of a slow hash that pass event_update count their loop_cnt loops, and those are
+  // the loop kernels of an attack. A fast hash kernel ignores loop_cnt, which keeps whatever autotune
+  // left in it. Every other launch counts as having none. That includes the launches a loop_prepare
+  // kernel is split into, which are all the same size but for a shorter last one.
 
   const bool has_loops = (event_update != 0) && (hashconfig->attack_exec == ATTACK_EXEC_OUTSIDE_KERNEL);
 
@@ -5244,6 +5245,41 @@ int run_kernel (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, con
     }
 
     if (hc_clReleaseEvent (hashcat_ctx, opencl_event) == -1) return -1;
+  }
+
+  return 0;
+}
+
+// Runs a loop_prepare kernel. It gets one launch for all of its iterations, unless the mode sets
+// OPTS_TYPE_LOOP_PREPARE_CHUNKED. Then it is split into launches of loop_step, like the loop kernel
+// after it. The scrypt modes set it, except hash-mode 9300 with its fixed N, because their kernel fills
+// V, and at a high N one launch for that runs past the time a display driver's watchdog allows.
+//
+// A quit does not end the split early. The self-test runs through here too and needs all of V, and
+// the wait is the one a single launch would cost.
+
+int run_kernel_loop_prepare (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 kern_run, const u64 pws_pos, const u64 num, const u32 iter, const u32 loop_step, const bool is_autotune)
+{
+  const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
+
+  if (((hashconfig->opts_type & OPTS_TYPE_LOOP_PREPARE_CHUNKED) == 0) || (loop_step == 0))
+  {
+    device_param->kernel_param.loop_pos = 0;
+    device_param->kernel_param.loop_cnt = iter;
+
+    const int rc = run_kernel (hashcat_ctx, device_param, kern_run, pws_pos, num, false, 0, is_autotune);
+
+    return rc;
+  }
+
+  for (u32 loop_pos = 0; loop_pos < iter; loop_pos += loop_step)
+  {
+    const u32 loop_left = iter - loop_pos;
+
+    device_param->kernel_param.loop_pos = loop_pos;
+    device_param->kernel_param.loop_cnt = MIN (loop_left, loop_step);
+
+    if (run_kernel (hashcat_ctx, device_param, kern_run, pws_pos, num, false, 0, is_autotune) == -1) return -1;
   }
 
   return 0;

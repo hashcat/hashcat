@@ -125,6 +125,7 @@ int run_kernel_bzero                        (hashcat_ctx_t *hashcat_ctx, hc_devi
 int run_kernel_memset32                     (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, hc_dev_mem_t mem, const u64 offset, const u32 value, const u64 size);
 
 int run_kernel                              (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 kern_run, const u64 pws_pos, const u64 num, const u32 event_update, const u32 iteration, const bool is_autotune);
+int run_kernel_loop_prepare                 (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 kern_run, const u64 pws_pos, const u64 num, const u32 iter, const u32 loop_step, const bool is_autotune);
 bool run_kernels_wanted                     (hashcat_ctx_t *hashcat_ctx);
 u32  salts_in_turn                          (const hashcat_ctx_t *hashcat_ctx);
 hc_dev_kern_t run_kernel_slot               (hashcat_ctx_t *hashcat_ctx, const hc_device_param_t *device_param, const u32 kern_run);

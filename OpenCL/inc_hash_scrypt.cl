@@ -251,9 +251,11 @@ DECLSPEC GLOBAL_AS hc_uint4_t *scrypt_v_candidate (GLOBAL_AS void *V0, GLOBAL_AS
   return Vx;
 }
 
-DECLSPEC void scrypt_smix_init_v (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, GLOBAL_AS hc_uint4_t *Vx, const u32 n, const u32 tmto)
+// Fills the elements of V from y0 up to y1 and leaves the state in P, where the launch for the next
+// ones picks it up, and after the last one the loop kernel.
+
+DECLSPEC void scrypt_smix_init_v (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, GLOBAL_AS hc_uint4_t *Vx, const u32 y0, const u32 y1, const u32 tmto)
 {
-  const u32 ySIZE = n >> tmto;
   const u32 zSIZE = STATE_CNT44;
 
   #ifndef SCRYPT_SINGLE_REGS
@@ -269,7 +271,7 @@ DECLSPEC void scrypt_smix_init_v (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, GLOBAL_AS
   scrypt_shuffle_inv (X);
   #endif
 
-  for (u32 y = 0; y < ySIZE; y++)
+  for (u32 y = y0; y < y1; y++)
   {
     GLOBAL_AS hc_uint4_t *Vxx = Vx + (y * zSIZE);
 
@@ -396,7 +398,7 @@ DECLSPEC void scrypt_smix_loop_v (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, PRIVATE_A
 
 DECLSPEC void scrypt_smix_init (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u32 gid, const u32 lid, const u32 lsz, const u32 bid)
 {
-  scrypt_smix_init_v (P, X, scrypt_v_lane (V0, V1, V2, V3, lid, lsz, bid), SCRYPT_N, SCRYPT_TMTO);
+  scrypt_smix_init_v (P, X, scrypt_v_lane (V0, V1, V2, V3, lid, lsz, bid), 0, SCRYPT_N >> SCRYPT_TMTO, SCRYPT_TMTO);
 }
 
 DECLSPEC void scrypt_smix_loop (GLOBAL_AS u32 *P, PRIVATE_AS u32 *X, PRIVATE_AS u32 *T, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u32 gid, const u32 lid, const u32 lsz, const u32 bid)
@@ -707,9 +709,8 @@ DECLSPEC HC_INLINE_ALWAYS void scrypt_coop_p_store (GLOBAL_AS u32 *P, PRIVATE_AS
   }
 }
 
-DECLSPEC void scrypt_coop_smix_init (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc, const u32 q, const bool active, const u32 n, const u32 tmto)
+DECLSPEC void scrypt_coop_smix_init (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc, const u32 q, const bool active, const u32 y0, const u32 y1, const u32 tmto)
 {
-  const u32 ySIZE = n >> tmto;
   const u32 zSIZE = STATE_CNT44;
 
   u32 X[COOP_CNT4];
@@ -720,7 +721,7 @@ DECLSPEC void scrypt_coop_smix_init (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc,
 
   scrypt_coop_shuffle_inv (X);
 
-  for (u32 y = 0; y < ySIZE; y++)
+  for (u32 y = y0; y < y1; y++)
   {
     if (active == true) scrypt_coop_v_store (Vc + ((u64) y * zSIZE), X, q);
 
@@ -986,7 +987,12 @@ DECLSPEC u32 scrypt_tune_tmto_n (const u32 module_tune, const u32 n)
 // OPTS_TYPE_THREAD_MULTI_DISABLE. They pick the candidate a lane works for, four lanes to a
 // candidate when module_tune asks for the four-lane kernel and one lane to a candidate otherwise, and
 // take the TMTO from module_tune as well. The kernels call them through the two macros after them,
-// which pass N from the salt, see SCRYPT_SALT_N in inc_hash_scrypt.h.
+// which pass N from the salt, see SCRYPT_SALT_N in inc_hash_scrypt.h. The init macro passes LOOP_POS
+// and LOOP_CNT too, which are the range to fill only in a loop_prepare kernel.
+//
+// A loop_prepare launch does the loop_cnt BlockMix of the first loop that start at loop_pos and stores
+// the elements of V among them. A module that has the host split it sets
+// OPTS_TYPE_LOOP_PREPARE_CHUNKED, and without that one launch covers all N of them.
 //
 // A loop launch runs loop_cnt iterations of the second loop. The host sets it to the lesser of N and
 // the 2048 that every scrypt module fixes kernel_loops at, and autotune times some launches on fewer.
@@ -994,9 +1000,17 @@ DECLSPEC u32 scrypt_tune_tmto_n (const u32 module_tune, const u32 n)
 // gid, lid and bid are the kernel's get_global_id (0), get_local_id (0) and get_group_id (0). Metal
 // only has those inside the kernel function itself.
 
-DECLSPEC void scrypt_smix_init_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u64 gid, const u64 lid, const u64 bid, const u64 gid_cnt, const u32 salt_repeat, const u32 module_tune, const u32 n)
+DECLSPEC void scrypt_smix_init_kernel_range (GLOBAL_AS u32 *out0, const u64 stride, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u64 gid, const u64 lid, const u64 bid, const u64 gid_cnt, const u32 salt_repeat, const u32 module_tune, const u64 loop_pos, const u64 loop_cnt, const u32 n)
 {
   const u32 tmto = scrypt_tune_tmto_n (module_tune, n);
+
+  // no launch may store past the elements V has, whatever range the host gives
+
+  const u32 y_max = n >> tmto;
+  const u64 y_end = (loop_pos + loop_cnt) >> tmto;
+
+  const u32 y0 = (u32) (loop_pos >> tmto);
+  const u32 y1 = (y_end < y_max) ? (u32) y_end : y_max;
 
   #if defined SCRYPT_COOP_LANES
 
@@ -1014,7 +1028,7 @@ DECLSPEC void scrypt_smix_init_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, 
 
     GLOBAL_AS u32 *P = scrypt_tmps_out (out0, stride, (active == true) ? c : 0, salt_repeat);
 
-    scrypt_coop_smix_init (P, scrypt_v_candidate (V0, V1, V2, V3, c, n, tmto), lid & 3, active, n, tmto);
+    scrypt_coop_smix_init (P, scrypt_v_candidate (V0, V1, V2, V3, c, n, tmto), lid & 3, active, y0, y1, tmto);
 
     return;
   }
@@ -1027,7 +1041,15 @@ DECLSPEC void scrypt_smix_init_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, 
 
   GLOBAL_AS u32 *P = scrypt_tmps_out (out0, stride, gid, salt_repeat);
 
-  scrypt_smix_init_v (P, X, scrypt_v_candidate (V0, V1, V2, V3, gid, n, tmto), n, tmto);
+  scrypt_smix_init_v (P, X, scrypt_v_candidate (V0, V1, V2, V3, gid, n, tmto), y0, y1, tmto);
+}
+
+// All of V in one launch, for a plugin whose kernel passes an N of its own. A kernel that is split
+// calls scrypt_smix_init_kernel_range () with LOOP_POS and LOOP_CNT instead.
+
+DECLSPEC void scrypt_smix_init_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u64 gid, const u64 lid, const u64 bid, const u64 gid_cnt, const u32 salt_repeat, const u32 module_tune, const u32 n)
+{
+  scrypt_smix_init_kernel_range (out0, stride, V0, V1, V2, V3, gid, lid, bid, gid_cnt, salt_repeat, module_tune, 0, n, n);
 }
 
 DECLSPEC void scrypt_smix_loop_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, GLOBAL_AS void *V0, GLOBAL_AS void *V1, GLOBAL_AS void *V2, GLOBAL_AS void *V3, const u64 gid, const u64 lid, const u64 bid, const u64 gid_cnt, const u32 salt_repeat, const u32 module_tune, const u64 loop_cnt, const u32 n)
@@ -1079,7 +1101,7 @@ DECLSPEC void scrypt_smix_loop_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, 
   scrypt_smix_loop_v (P, X, T, scrypt_v_candidate (V0, V1, V2, V3, gid, n, tmto), n, tmto, loop_cnt);
 }
 
-#define scrypt_smix_init_kernel(out0,stride,V0,V1,V2,V3,gid,lid,bid,gid_cnt,salt_repeat,module_tune)          scrypt_smix_init_kernel_n ((out0), (stride), (V0), (V1), (V2), (V3), (gid), (lid), (bid), (gid_cnt), (salt_repeat), (module_tune), SCRYPT_SALT_N)
+#define scrypt_smix_init_kernel(out0,stride,V0,V1,V2,V3,gid,lid,bid,gid_cnt,salt_repeat,module_tune)          scrypt_smix_init_kernel_range ((out0), (stride), (V0), (V1), (V2), (V3), (gid), (lid), (bid), (gid_cnt), (salt_repeat), (module_tune), LOOP_POS, LOOP_CNT, SCRYPT_SALT_N)
 #define scrypt_smix_loop_kernel(out0,stride,V0,V1,V2,V3,gid,lid,bid,gid_cnt,salt_repeat,module_tune,loop_cnt) scrypt_smix_loop_kernel_n ((out0), (stride), (V0), (V1), (V2), (V3), (gid), (lid), (bid), (gid_cnt), (salt_repeat), (module_tune), (loop_cnt), SCRYPT_SALT_N)
 
 DECLSPEC void scrypt_blockmix_in (GLOBAL_AS u32 *in_buf, GLOBAL_AS u32 *out_buf, const int out_len)

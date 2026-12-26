@@ -699,7 +699,7 @@ static void autotune2_run_init2 (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *
 
   if (hashconfig->kern_bits & KERN_BIT_LOOP2_PREPARE)
   {
-    run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, kernel_power, false, 0, true);
+    run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, kernel_power, hashcat_ctx->hashes->salts_buf[0].salt_iter2, device_param->kernel_loops_max, true);
   }
 
   device_param->kernel_threads = threads_sav;
@@ -728,7 +728,7 @@ static void autotune2_run_init3 (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *
 
   if (hashconfig->kern_bits & KERN_BIT_LOOP3_PREPARE)
   {
-    run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, kernel_power, false, 0, true);
+    run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, kernel_power, hashcat_ctx->hashes->salts_buf[0].salt_iter3, device_param->kernel_loops_max, true);
   }
 
   device_param->kernel_threads = threads_sav;
@@ -2244,7 +2244,7 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       {
         device_param->kernel_threads = MIN (device_param->kernel_wgs[HC_DEV_KERN_2P], kernel_threads_max);
 
-        run_kernel (hashcat_ctx, device_param, KERN_RUN_2P, 0, kernel_power_max, false, 0, true);
+        run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_2P, 0, kernel_power_max, hashcat_ctx->hashes->salts_buf[0].salt_iter, kernel_loops_max, true);
       }
 
       // autotune v3 times the second and third loop stages as well, so they get the state the real
@@ -2261,7 +2261,7 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       {
         device_param->kernel_threads = MIN (device_param->kernel_wgs[HC_DEV_KERN_LOOP2P], kernel_threads_max);
 
-        run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, kernel_power_max, false, 0, true);
+        run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP2P, 0, kernel_power_max, hashcat_ctx->hashes->salts_buf[0].salt_iter2, kernel_loops_max, true);
       }
 
       if (hashconfig->kern_bits & KERN_BIT_INIT3)
@@ -2275,7 +2275,7 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       {
         device_param->kernel_threads = MIN (device_param->kernel_wgs[HC_DEV_KERN_LOOP3P], kernel_threads_max);
 
-        run_kernel (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, kernel_power_max, false, 0, true);
+        run_kernel_loop_prepare (hashcat_ctx, device_param, KERN_RUN_LOOP3P, 0, kernel_power_max, hashcat_ctx->hashes->salts_buf[0].salt_iter3, kernel_loops_max, true);
       }
 
       device_param->kernel_threads = kernel_threads_sav;
