@@ -745,6 +745,65 @@ DECLSPEC void scrypt_coop_smix_init (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc,
 #define SCRYPT_COOP_LDS_X
 #endif
 
+// At r=16, where X alone does not fit in registers, the walk below measured 17 percent slower a loop
+// launch than the one it replaces on sm_89. Giving it an entry point of its own cuts the stack frame
+// from 824 to 336 bytes without recovering the time, so the cost is not the spill. It is also
+// slower under NVIDIA's OpenCL at r=8 as well.
+
+#if defined IS_CUDA && (SCRYPT_R <= 8)
+#define SCRYPT_COOP_T0
+#endif
+
+// At TMTO 0 nothing is ever replayed, so the element read from V is BlockMix's input and nothing
+// else. It is XORed into X as it is read rather than living in a second array across the walk, and
+// with the replay go the mask and the vote of scrypt_coop_smix_loop (). A lane holds 8r words across
+// an iteration here rather than twice that, and runs neither the mask nor the vote.
+
+#if defined SCRYPT_COOP_T0
+
+DECLSPEC void scrypt_coop_smix_loop_t0 (GLOBAL_AS u32 *P, GLOBAL_AS hc_uint4_t *Vc, const u32 q, const bool active, const u32 n, const u64 loop_cnt)
+{
+  const u32 zSIZE = STATE_CNT44;
+
+  u32 X[COOP_CNT4];
+
+  for (int i = 0; i < COOP_CNT4; i++) X[i] = 0;
+
+  if (active == true) scrypt_coop_p_load (P, X, q);
+
+  scrypt_coop_shuffle_inv (X);
+
+  const u32 N_max = (loop_cnt < SCRYPT_LOOP_MAX (n)) ? (u32) loop_cnt : SCRYPT_LOOP_MAX (n);
+
+  for (u32 N_pos = 0; N_pos < N_max; N_pos++)
+  {
+    const u32 k = COOP_SHFL (X[COOP_CNT4 - 4], 0) & (n - 1);
+
+    GLOBAL_AS const hc_uint4_t *Vy = Vc + ((u64) k * zSIZE);
+
+    #pragma unroll
+    for (int b = 0; b < (2 * SCRYPT_R); b++)
+    {
+      const hc_uint4_t v = Vy[(b * 4) + q];
+
+      X[(b * 4) + 0] ^= v.x;
+      X[(b * 4) + 1] ^= v.y;
+      X[(b * 4) + 2] ^= v.z;
+      X[(b * 4) + 3] ^= v.w;
+    }
+
+    scrypt_coop_shuffle (X);
+
+    scrypt_coop_blockmix (X, q);
+  }
+
+  scrypt_coop_shuffle (X);
+
+  if (active == true) scrypt_coop_p_store (P, X, q);
+}
+
+#endif
+
 // The replay count comes from the candidate, so the candidates of a work group would wait for each
 // other in every iteration, and an exchange under that divergence takes a slow path. Each pass here
 // runs one BlockMix in every lane instead, a replay step on T or the main step on T ^ X, and the work
@@ -989,7 +1048,21 @@ DECLSPEC void scrypt_smix_loop_kernel_n (GLOBAL_AS u32 *out0, const u64 stride, 
 
     GLOBAL_AS u32 *P = scrypt_tmps_out (out0, stride, (active == true) ? c : 0, salt_repeat);
 
-    scrypt_coop_smix_loop (P, scrypt_v_candidate (V0, V1, V2, V3, c, n, tmto), lid & 3, active, n, tmto, loop_cnt);
+    // the TMTO-0 loop reads V in every lane, so a lane without a candidate takes the first
+    // candidate's region the way it already takes its tmps
+
+    GLOBAL_AS hc_uint4_t *Vc = scrypt_v_candidate (V0, V1, V2, V3, (active == true) ? c : 0, n, tmto);
+
+    #if defined SCRYPT_COOP_T0
+    if (tmto == 0)
+    {
+      scrypt_coop_smix_loop_t0 (P, Vc, lid & 3, active, n, loop_cnt);
+
+      return;
+    }
+    #endif
+
+    scrypt_coop_smix_loop (P, Vc, lid & 3, active, n, tmto, loop_cnt);
 
     return;
   }
