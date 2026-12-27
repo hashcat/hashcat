@@ -16370,9 +16370,6 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
       device_param->kernel_threads_max = MIN (device_param->kernel_threads_max, 64);
       device_param->kernel_threads_min = MIN (device_param->kernel_threads_min, device_param->kernel_threads_max);
 
-      device_param->kernel_loops_max = MIN (device_param->kernel_loops_max, 1024);  // autotune go over ...
-      device_param->kernel_loops_min = MIN (device_param->kernel_loops_min, device_param->kernel_loops_max);
-
       device_param->overtune_unfriendly = true;
     }
     #endif
