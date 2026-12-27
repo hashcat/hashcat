@@ -4058,7 +4058,13 @@ static u64 launch_threads_short_batch (const hashconfig_t *hashconfig, const hc_
 
   const u64 spread = CEILDIV (CEILDIV (work_items, processors), native) * native;
 
-  const u64 threads = MIN (MAX (spread, native), kernel_threads);
+  u64 threads = MIN (MAX (spread, native), kernel_threads);
+
+  // a kernel built with a fixed local size still has its minimum as a floor
+  if (threads < device_param->kernel_threads_min)
+  {
+    threads = MIN (device_param->kernel_threads_min, kernel_threads);
+  }
 
   return threads;
 }
