@@ -1016,6 +1016,17 @@ static void sock_no_inherit (MAYBE_UNUSED const int fd)
   #endif
 }
 
+// Winsock sockets are not file descriptors, so close () leaves them open on Windows
+
+static void sock_close (const int fd)
+{
+  #if defined (_WIN)
+  closesocket (fd);
+  #else
+  close (fd);
+  #endif
+}
+
 // A write to a socket whose peer has closed its end raises SIGPIPE, and the default action for that
 // signal ends the whole process. One conversation going away must not take hashcat with it, so every
 // send below passes SEND_FLAGS, which is MSG_NOSIGNAL where the platform has it. macOS and the BSDs
@@ -1081,7 +1092,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: setsockopt: %s", (host == NULL) ? "127.0.0.1" : host, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1134,7 +1145,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: %s", host_real, port, gai_strerror (rc_getaddrinfo));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1145,7 +1156,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
 
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d is not reachable: %s", host_real, port, brain_connect_reason (rc_connect, reason, sizeof (reason)));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1156,7 +1167,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: send: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1167,7 +1178,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: receive: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1176,7 +1187,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d rejected our link version %u", host_real, port, BRAIN_LINK_VERSION_CUR);
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1187,7 +1198,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: receive: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1198,7 +1209,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: send: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1209,7 +1220,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: receive: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1218,7 +1229,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d rejected the password", host_real, port);
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1227,7 +1238,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: send: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1236,7 +1247,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: send: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1245,7 +1256,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: send: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1254,7 +1265,7 @@ bool brain_client_connect (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device
   {
     brain_client_report (hashcat_ctx, device_param, "Brain server %s port %d: receive: %s", host_real, port, strerror (errno));
 
-    close (brain_link_client_fd);
+    sock_close (brain_link_client_fd);
 
     return false;
   }
@@ -1272,7 +1283,7 @@ void brain_client_disconnect (brain_link_t *link)
 {
   if (link->client_fd > 2)
   {
-    close (link->client_fd);
+    sock_close (link->client_fd);
   }
 
   link->client_fd = -1;
@@ -2707,7 +2718,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2731,7 +2742,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2744,7 +2755,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2755,7 +2766,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2768,7 +2779,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2781,7 +2792,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2796,7 +2807,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2807,7 +2818,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2822,7 +2833,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2835,7 +2846,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2860,7 +2871,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
       brain_server_dbs->client_slots[client_idx] = 0;
 
-      close (client_fd);
+      sock_close (client_fd);
 
       return 0;
     }
@@ -2874,7 +2885,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2887,7 +2898,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2901,7 +2912,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -2936,7 +2947,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
       brain_server_dbs->client_slots[client_idx] = 0;
 
-      close (client_fd);
+      sock_close (client_fd);
 
       return 0;
     }
@@ -2972,7 +2983,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
       brain_server_dbs->client_slots[client_idx] = 0;
 
-      close (client_fd);
+      sock_close (client_fd);
 
       return 0;
     }
@@ -3001,7 +3012,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -3018,7 +3029,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -3035,7 +3046,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -3050,7 +3061,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -3068,7 +3079,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
     brain_server_dbs->client_slots[client_idx] = 0;
 
-    close (client_fd);
+    sock_close (client_fd);
 
     return 0;
   }
@@ -3606,7 +3617,7 @@ HC_THREAD_FUNC brain_server_handle_client (void *p)
 
   brain_server_dbs->client_slots[client_idx] = 0;
 
-  close (client_fd);
+  sock_close (client_fd);
 
   return 0;
 }
@@ -3889,7 +3900,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
   {
     brain_logging (stderr, 0, "setsockopt: %s\n", strerror (errno));
 
-    close(server_fd);
+    sock_close (server_fd);
 
     if (brain_password == NULL) hcfree (auth_password);
 
@@ -3900,7 +3911,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
   {
     brain_logging (stderr, 0, "setsockopt: %s\n", strerror (errno));
 
-    close(server_fd);
+    sock_close (server_fd);
 
     if (brain_password == NULL) hcfree (auth_password);
 
@@ -3945,7 +3956,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
     {
       brain_logging (stderr, 0, "%s: %s\n", listen_host, gai_strerror (rc_getaddrinfo));
 
-      close(server_fd);
+      sock_close (server_fd);
 
       if (brain_password == NULL) hcfree (auth_password);
 
@@ -3957,7 +3968,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
   {
     brain_logging (stderr, 0, "bind: %s\n", strerror (errno));
 
-    close(server_fd);
+    sock_close (server_fd);
 
     if (brain_password == NULL) hcfree (auth_password);
 
@@ -3968,7 +3979,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
   {
     brain_logging (stderr, 0, "listen: %s\n", strerror (errno));
 
-    close(server_fd);
+    sock_close (server_fd);
 
     if (brain_password == NULL) hcfree (auth_password);
 
@@ -4005,7 +4016,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
     hcfree (brain_server_dbs->hash_buf);
     hcfree (brain_server_dbs);
 
-    close (server_fd);
+    sock_close (server_fd);
 
     if (brain_password == NULL) hcfree (auth_password);
 
@@ -4191,7 +4202,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
     {
       brain_logging (stderr, client_idx, "Too many clients\n");
 
-      close (client_fd);
+      sock_close (client_fd);
 
       continue;
     }
@@ -4210,7 +4221,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
 
       brain_server_dbs->client_slots[client_idx] = 0;
 
-      close (client_fd);
+      sock_close (client_fd);
 
       continue;
     }
@@ -4263,7 +4274,7 @@ int brain_server_dump_folder (const char *listen_host, const int listen_port, co
     if (brain_password == NULL) hcfree (auth_password);
   }
 
-  close (server_fd);
+  sock_close (server_fd);
 
   #if defined (_WIN)
   WSACleanup ();
