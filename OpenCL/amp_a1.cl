@@ -205,5 +205,10 @@ KERNEL_FQ KERNEL_FA void amp (KERN_ATTR_AMP)
   pw.i[62] |= comb.i[62];
   pw.i[63] |= comb.i[63];
 
+  // The two words are each held to 256 bytes, but not their sum. A kernel that copies the candidate
+  // sizes its buffer for what pw_t holds, so the length must not go past that.
+
+  if (pw.pw_len > COMBS_BYTES_MAX) pw.pw_len = COMBS_BYTES_MAX;
+
   pws[gid] = pw;
 }

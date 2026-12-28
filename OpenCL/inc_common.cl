@@ -2978,13 +2978,16 @@ DECLSPEC int hc_execute_keyboard_layout_mapping (PRIVATE_AS u32 *w, const int pw
 
   int out_len = 0;
 
-  // TC/VC passwords are limited to 128
+  // TC/VC passwords are limited to 128, which is also what w holds. A second word can make the
+  // candidate longer than that.
+
+  const int in_len = (pw_len > 128) ? 128 : pw_len;
 
   PRIVATE_AS u8 *w_ptr = (PRIVATE_AS u8 *) w;
 
   int pw_pos = 0;
 
-  while (pw_pos < pw_len)
+  while (pw_pos < in_len)
   {
     u32 src0 = 0;
     u32 src1 = 0;
@@ -2993,7 +2996,7 @@ DECLSPEC int hc_execute_keyboard_layout_mapping (PRIVATE_AS u32 *w, const int pw
 
     #define MIN(a,b) (((a) < (b)) ? (a) : (b))
 
-    const int rem = MIN (pw_len - pw_pos, 4);
+    const int rem = MIN (in_len - pw_pos, 4);
 
     #undef MIN
 
@@ -3024,7 +3027,7 @@ DECLSPEC int hc_execute_keyboard_layout_mapping (PRIVATE_AS u32 *w, const int pw
 
       if ((out_len + dst_len) > (int) sizeof (out_buf))
       {
-        pw_pos = pw_len;
+        pw_pos = in_len;
 
         break;
       }
@@ -4801,6 +4804,9 @@ DECLSPEC void combs_append_1x64_be_S (PRIVATE_AS u32 *out, const u32 out_len, PR
 //
 // A kernel that needs the assembled plaintext as bytes rather than as a hash stream calls this and
 // hands the buffer to the code it already has.
+//
+// The buffer holds COMBS_BYTES_MAX bytes and the pieces together can be longer, so the length stops
+// there. The callers read the buffer up to it.
 
 DECLSPEC u32 combs_assemble_1x64_le_S (GLOBAL_AS const pw_t *combs_buf, const u32 il_pos, MAYBE_UNUSED const u32 combs_mode, PRIVATE_AS const u32 *base, const u32 base_len, PRIVATE_AS u32 *out)
 {
@@ -4854,6 +4860,8 @@ DECLSPEC u32 combs_assemble_1x64_le_S (GLOBAL_AS const pw_t *combs_buf, const u3
       out_len += post_len;
     }
 
+    if (out_len > COMBS_BYTES_MAX) out_len = COMBS_BYTES_MAX;
+
     return out_len;
   }
   #endif
@@ -4871,7 +4879,8 @@ DECLSPEC u32 combs_assemble_1x64_le_S (GLOBAL_AS const pw_t *combs_buf, const u3
 
     combs_append_1x64_le_S (out, amp_len, tmp);
 
-    const u32 len = amp_len + base_len;
+    const u32 sum = amp_len + base_len;
+    const u32 len = (sum > COMBS_BYTES_MAX) ? COMBS_BYTES_MAX : sum;
 
     return len;
   }
@@ -4885,7 +4894,8 @@ DECLSPEC u32 combs_assemble_1x64_le_S (GLOBAL_AS const pw_t *combs_buf, const u3
 
   combs_append_1x64_le_S (out, base_len, tmp);
 
-  const u32 len = base_len + combs_buf[il_pos].pw_len;
+  const u32 sum = base_len + combs_buf[il_pos].pw_len;
+  const u32 len = (sum > COMBS_BYTES_MAX) ? COMBS_BYTES_MAX : sum;
 
   return len;
 }
@@ -4945,6 +4955,8 @@ DECLSPEC u32 combs_assemble_1x64_be_S (GLOBAL_AS const pw_t *combs_buf, const u3
       out_len += post_len;
     }
 
+    if (out_len > COMBS_BYTES_MAX) out_len = COMBS_BYTES_MAX;
+
     return out_len;
   }
   #endif
@@ -4962,7 +4974,8 @@ DECLSPEC u32 combs_assemble_1x64_be_S (GLOBAL_AS const pw_t *combs_buf, const u3
 
     combs_append_1x64_be_S (out, amp_len, tmp);
 
-    const u32 len = amp_len + base_len;
+    const u32 sum = amp_len + base_len;
+    const u32 len = (sum > COMBS_BYTES_MAX) ? COMBS_BYTES_MAX : sum;
 
     return len;
   }
@@ -4976,7 +4989,8 @@ DECLSPEC u32 combs_assemble_1x64_be_S (GLOBAL_AS const pw_t *combs_buf, const u3
 
   combs_append_1x64_be_S (out, base_len, tmp);
 
-  const u32 len = base_len + combs_buf[il_pos].pw_len;
+  const u32 sum = base_len + combs_buf[il_pos].pw_len;
+  const u32 len = (sum > COMBS_BYTES_MAX) ? COMBS_BYTES_MAX : sum;
 
   return len;
 }

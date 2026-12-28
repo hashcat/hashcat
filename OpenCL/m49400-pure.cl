@@ -18,6 +18,8 @@
 #define COMPARE_S M2S(INCLUDE_PATH/inc_comp_single.cl)
 #define COMPARE_M M2S(INCLUDE_PATH/inc_comp_multi.cl)
 
+#define SIGNAL_PW_MAX 47
+
 // pwblk is the second half of every loop block: the password, the padding and the length of
 // 64 + pw_len bytes. It does not change between rounds.
 
@@ -36,6 +38,11 @@ KERNEL_FQ KERNEL_FA void m49400_init (KERN_ATTR_TMPS (signal_backup_tmp_t))
   if (gid >= GID_CNT) return;
 
   const u32 pw_len = pws[gid].pw_len;
+
+  // pw_max bounds a single word. Rules and a second word can grow the candidate past what pwblk
+  // holds, and the comp kernel skips those.
+
+  if (pw_len > SIGNAL_PW_MAX) return;
 
   // Signal keeps one SHA-512 context and calls digest (input) in a loop, which resets it. So the
   // first round is SHA-512 (salt | pw | pw) and every later one SHA-512 (previous | pw).
@@ -182,6 +189,8 @@ KERNEL_FQ KERNEL_FA void m49400_comp (KERN_ATTR_TMPS (signal_backup_tmp_t))
   const u64 gid = get_global_id (0);
 
   if (gid >= GID_CNT) return;
+
+  if (pws[gid].pw_len > SIGNAL_PW_MAX) return;
 
   // HKDF-SHA256 extract with a zero salt over the first 32 bytes of the last digest
 

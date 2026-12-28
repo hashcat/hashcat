@@ -215,6 +215,10 @@ KERNEL_FQ KERNEL_FA void m37900_comp (KERN_ATTR_TMPS_ESALT (bestcrypt_sha256_tmp
 
   if (gid >= GID_CNT) return;
 
+  // the key was derived from the first BESTCRYPT_PW_MAX bytes only
+
+  if (pws[gid].pw_len > BESTCRYPT_PW_MAX) return;
+
   const u32 digest_cur = DIGESTS_OFFSET_HOST + LOOP_POS;
 
   GLOBAL_AS const bestcrypt_t *bestcrypt = &esalt_bufs[digest_cur];

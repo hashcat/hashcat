@@ -122,7 +122,9 @@ KERNEL_FQ KERNEL_FA void m37500_init (KERN_ATTR_TMPS_ESALT (racf_kdfaes_tmp_t, r
 
   const u32 pw_len = pws[gid].pw_len;
 
-  u32 pw_ebcdic[32] = { 0 };
+  // pw_max bounds a single word. Rules and a second word can grow the candidate up to 256 bytes.
+
+  u32 pw_ebcdic[64] = { 0 };
 
   for (u32 i = 0; i < (pw_len + 3) / 4; i++)
   {

@@ -62,7 +62,7 @@ DECLSPEC int bestcrypt_v2 (const int pw_len)
   // key generator hashes to 64 bytes it fixes the password block at one block instead, so only the
   // mode that hashes to 32 asks for this.
 
-  const int pwd_len = (pw_len + 1) * 2;
+  const int pwd_len = (((pw_len > BESTCRYPT_PW_MAX) ? BESTCRYPT_PW_MAX : pw_len) + 1) * 2;
 
   const int v2 = ((pwd_len + BESTCRYPT_V - 1) / BESTCRYPT_V) * BESTCRYPT_V;
 
@@ -109,9 +109,13 @@ DECLSPEC int bestcrypt_kdf_input (PRIVATE_AS u32 *w, GLOBAL_AS const u32 *salt_b
 
   u8 pwd_bytes[(BESTCRYPT_PW_MAX + 1) * 2];
 
-  bestcrypt_pwd_bytes (pwd_bytes, pw_buf, pw_len);
+  // pw_max bounds a single word. Rules and a second word can grow the candidate past it.
 
-  bestcrypt_fill_be (&w[(BESTCRYPT_V * 2) / 4], v2, pwd_bytes, (pw_len + 1) * 2);
+  const int pwd_len = (pw_len > BESTCRYPT_PW_MAX) ? BESTCRYPT_PW_MAX : pw_len;
+
+  bestcrypt_pwd_bytes (pwd_bytes, pw_buf, pwd_len);
+
+  bestcrypt_fill_be (&w[(BESTCRYPT_V * 2) / 4], v2, pwd_bytes, (pwd_len + 1) * 2);
 
   const int len = (BESTCRYPT_V * 2) + v2;
 

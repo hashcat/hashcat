@@ -36,7 +36,9 @@ DECLSPEC u32 u8add (const u32 a, const u32 b)
 
 DECLSPEC u32 hc_apply_keyfile_vc (PRIVATE_AS u32 *w, const int pw_len, const GLOBAL_AS vc_t *vc)
 {
-  if (vc->keyfile_enabled == 0) return pw_len;
+  // w holds 128 bytes. A second word can make the candidate longer than that.
+
+  if (vc->keyfile_enabled == 0) return (pw_len > 128) ? 128 : pw_len;
 
   if (pw_len > 64)
   {
