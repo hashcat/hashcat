@@ -12,7 +12,7 @@
 # reference: https://github.com/3rdIteration/btcrecover/pull/346
 
 # Update: b8vr
-# Version 2.3
+# Version: 2.3
 # Date: Mon 15 Dec 2025 09:50
 # The vault extraction routine has been updated to accomodate both persist-root and persist-KeyringController
 
@@ -45,12 +45,11 @@ def is_vault_object(obj):
 
 
 def decode_nested_json(value, max_layers=6):
-  """Repeatedly JSON-decode a value that is a JSON-encoded string.
-
-  persist-root stores most controller state as strings containing JSON, and the
-  vault itself is a JSON string inside one of those. Returns the innermost value
-  once it stops being a JSON container string.
-  """
+  # Repeatedly JSON-decode a value that is a JSON-encoded string.
+  #
+  # persist-root stores most controller state as strings containing JSON, and the
+  # vault itself is a JSON string inside one of those. Returns the innermost value
+  # once it stops being a JSON container string.
   cur = value
   for _ in range(max_layers):
     if not isinstance(cur, str):
@@ -66,14 +65,13 @@ def decode_nested_json(value, max_layers=6):
 
 
 def find_vault_in(obj, depth=0, max_depth=16):
-  """Walk a decoded JSON structure, decoding nested JSON strings, for a vault."""
+  # Walk a decoded JSON structure, decoding nested JSON strings, for a vault.
   if depth > max_depth:
     return None
 
   if isinstance(obj, dict):
-    """Prefer an actual "vault" key so an unrelated object shaped like a vault
-    elsewhere in the state cannot win the search.
-    """
+    # Prefer an actual "vault" key so an unrelated object shaped like a vault
+    # elsewhere in the state cannot win the search.
     for key, val in obj.items():
       if isinstance(key, str) and key.lower() == 'vault':
         candidate = decode_nested_json(val)
@@ -111,11 +109,11 @@ _VAULT_KEY_RE = re.compile(r'\\*"vault\\*"\s*:\s*', re.IGNORECASE)
 
 
 def extract_vault_relaxed(text):
-  """Fallback for files that are not valid JSON as a whole.
-
-  Finds an actual "vault" key followed by a colon and decodes only the candidate object,
-  rather than stripping every backslash from the entire file.
-  """
+  # Fallback for files that are not valid JSON as a whole.
+  #
+  # Finds an actual "vault" key followed by a colon (so string values such as the
+  # token symbol "VAULT" are ignored) and decodes only the candidate object,
+  # rather than stripping every backslash from the entire file.
   decoder = json.JSONDecoder()
   for match in _VAULT_KEY_RE.finditer(text):
     rest = text[match.end():].lstrip()
@@ -127,7 +125,7 @@ def extract_vault_relaxed(text):
       except ValueError:
         pass
 
-    chunk = text[match.start():match.start() + 200000].replace('\\', '')
+    chunk = text[match.start():].replace('\\', '')
     start = chunk.find('{')
     if start == -1:
       continue
@@ -175,6 +173,8 @@ def load_vault(file):
     return vault
 
   vault = find_vault_in(root)
+  if vault is None:
+    vault = extract_vault_relaxed(text)
   if vault is None:
     raise ValueError("no vault object found in JSON file")
   return vault
