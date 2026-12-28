@@ -1988,6 +1988,106 @@ static void autotune_sweep_group (hashcat_ctx_t *hashcat_ctx, hc_device_param_t 
   device_param->sweep_group_work  = 0;
 }
 
+// An attack launches a fast hash once for each salt, and the launch tests every digest of that salt. How
+// long it takes can differ from salt to salt. A kernel that compares the digests one by one, as 38400
+// does in a mask attack, runs longer the more of them there are. A kernel that hashes the salt runs
+// longer the larger it is, and 51000, whose salt is a whole keystore, sorts the largest to the front.
+//
+// So autotune times the first live salt against the one with the most digests, and keeps the slower one
+// for all of its launches. No other salt takes longer in those modes. The two are compared on a launch
+// of a quarter of the target, where the fixed part of a launch does not hide the difference.
+//
+// A device that sweeps has a group of salts instead, see autotune_sweep_group (). A slow hash reads the
+// digests in its comp kernel, whose launch is not the one tuned here.
+
+static void autotune_use_salt (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 salt_pos)
+{
+  const salt_t *salt_buf = &hashcat_ctx->hashes->salts_buf[salt_pos];
+
+  device_param->kernel_param.salt_pos_host       = salt_pos;
+  device_param->kernel_param.digests_cnt         = salt_buf->digests_cnt;
+  device_param->kernel_param.digests_offset_host = salt_buf->digests_offset;
+}
+
+static void autotune_pick_salt (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u32 accel_min, const u32 accel_max, const u32 loops_min, const u32 loops_max, const u32 threads_min, const u32 threads_max, const double target_msec)
+{
+  const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
+
+  if (hashconfig->attack_exec != ATTACK_EXEC_INSIDE_KERNEL) return;
+
+  const hashes_t *hashes = hashcat_ctx->hashes;
+
+  const u32 salts_cnt = hashes->salts_cnt;
+
+  u32 salt_first = 0;
+
+  while ((salt_first < salts_cnt) && (hashes->salts_shown[salt_first] == 1)) salt_first++;
+
+  if (salt_first == salts_cnt) return;
+
+  u32 salt_most = salt_first;
+
+  for (u32 salt_pos = salt_first + 1; salt_pos < salts_cnt; salt_pos++)
+  {
+    if (hashes->salts_shown[salt_pos] == 1) continue;
+
+    if (hashes->salts_buf[salt_pos].digests_cnt > hashes->salts_buf[salt_most].digests_cnt) salt_most = salt_pos;
+  }
+
+  autotune_use_salt (hashcat_ctx, device_param, salt_most);
+
+  if (salt_first == salt_most) return;
+
+  // With -n, -u and -T all given nothing is tuned, so there is nothing to size either.
+
+  if ((accel_min == accel_max) && (loops_min == loops_max) && (threads_min == threads_max)) return;
+
+  u32 wave_accel = 0;
+
+  const u32 threads = autotune3_threads (hashcat_ctx, device_param, autotune3_slot (hashcat_ctx, device_param), threads_min, threads_max, &wave_accel);
+
+  u32 accel = accel_min;
+  u32 loops = loops_min;
+
+  u32 salt_slow = salt_most;
+
+  for (u32 i = 0; i < 8; i++)
+  {
+    autotune_use_salt (hashcat_ctx, device_param, salt_first);
+
+    const double msec_first = try_run_times (hashcat_ctx, device_param, accel, loops, threads, 2);
+
+    autotune_use_salt (hashcat_ctx, device_param, salt_most);
+
+    const double msec_most = try_run_times (hashcat_ctx, device_param, accel, loops, threads, 2);
+
+    salt_slow = (msec_first > msec_most) ? salt_first : salt_most;
+
+    const double msec = MAX (msec_first, msec_most);
+
+    if (msec <= 0) break;
+
+    const double factor = MIN (((target_msec / 4) * AUTOTUNE3_GROW_MARGIN) / msec, (double) AUTOTUNE3_GROW_STEP);
+
+    if (factor < 1.03) break;
+
+    if (loops < loops_max)
+    {
+      loops = (u32) MIN (ceil ((double) loops * factor), (double) loops_max);
+    }
+    else if (accel < accel_max)
+    {
+      accel = (u32) MIN (ceil ((double) accel * factor), (double) accel_max);
+    }
+    else
+    {
+      break;
+    }
+  }
+
+  autotune_use_salt (hashcat_ctx, device_param, salt_slow);
+}
+
 static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param)
 {
   const hashconfig_t   *hashconfig   = hashcat_ctx->hashconfig;
@@ -2125,11 +2225,16 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
   if (run_kernel_atinit (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_PWS_BUF], kernel_power_max) == -1) return -1;
 
-  // Every launch below runs over the group, see autotune_sweep_group ().
+  // Every launch below runs over the group, see autotune_sweep_group (), or over one salt, see
+  // autotune_pick_salt ().
 
   if (device_param->salt_sweep == true)
   {
     autotune_sweep_group (hashcat_ctx, device_param, kernel_accel_min, kernel_accel_max, kernel_loops_min, kernel_loops_max, kernel_threads_min, kernel_threads_max, target_msec);
+  }
+  else
+  {
+    autotune_pick_salt (hashcat_ctx, device_param, kernel_accel_min, kernel_accel_max, kernel_loops_min, kernel_loops_max, kernel_threads_min, kernel_threads_max, target_msec);
   }
 
   // A module that lists the ways it can run decides kernel_accel by timing them, see
