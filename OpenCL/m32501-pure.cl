@@ -109,9 +109,17 @@ DECLSPEC u32 base64_encode_three_bytes_better (u32 in)
   return out;
 }
 
+// Intel's compiler for Gen12 GPUs does not finish building this file when it inlines this function
+
+#if defined IS_INTEL_SDK && defined IS_GPU
+#define M32501_BASE64_ATTR HC_NOINLINE_ALWAYS
+#else
+#define M32501_BASE64_ATTR
+#endif
+
 // see m32500-pure.cl, the base64 KDF pre-step is identical for both wallet modes
 
-DECLSPEC void base64_encode_sha256 (PRIVATE_AS u32 *out, PRIVATE_AS const u32 *in)
+DECLSPEC M32501_BASE64_ATTR void base64_encode_sha256 (PRIVATE_AS u32 *out, PRIVATE_AS const u32 *in)
 {
   out[0] = base64_encode_three_bytes_better(                (in[0] >>  8));
   out[1] = base64_encode_three_bytes_better((in[0] << 16) | (in[1] >> 16));
