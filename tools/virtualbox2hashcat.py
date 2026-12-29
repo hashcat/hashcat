@@ -120,6 +120,6 @@ if __name__ == "__main__":
             + "$"
             + key_store.Salt2_PBKDF2.hex()
             + "$"
-            + key_store.Final_Hash.rstrip(b"\x00").hex()
+            + key_store.Final_Hash.hex()
         )
         print(hash)
