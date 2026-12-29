@@ -1490,6 +1490,56 @@ static int potfile_dynamicx_prefix (const hashinfo_t *hash_info, u8 *out_buf)
   return (int) dynamicx->dynamicx_len;
 }
 
+// The potfile holds each half of a split hash on a line of its own, and a half that needs it is in
+// $HEX[] format there. The password is both halves together, so they are decoded before they are
+// joined, and the password goes back into $HEX[] format only if it needs that as a whole.
+
+static size_t potfile_decode_half (const hash_t *hash, u8 *out_buf, const size_t out_sz)
+{
+  const u8 *pw_buf = (const u8 *) hash->pw_buf;
+
+  const size_t pw_len = (size_t) hash->pw_len;
+
+  if (is_hexify (pw_buf, pw_len) == true)
+  {
+    const size_t out_len = exec_unhexify (pw_buf, pw_len, out_buf, out_sz);
+
+    return out_len;
+  }
+
+  const size_t out_len = MIN (pw_len, out_sz);
+
+  memcpy (out_buf, pw_buf, out_len);
+
+  return out_len;
+}
+
+static int potfile_join_halves (const hashconfig_t *hashconfig, const hash_t *hash1, const hash_t *hash2, char *out_buf, const int out_sz)
+{
+  u8 plain_buf[32] = { 0 };
+
+  size_t plain_len = potfile_decode_half (hash1, plain_buf, sizeof (plain_buf));
+
+  if (hash2 != NULL) plain_len += potfile_decode_half (hash2, &plain_buf[plain_len], sizeof (plain_buf) - plain_len);
+
+  const bool always_ascii = (hashconfig->opts_type & OPTS_TYPE_PT_ALWAYS_ASCII) ? true : false;
+
+  int out_len = 0;
+
+  if (need_hexify (plain_buf, plain_len, hashconfig->separator, always_ascii) == true)
+  {
+    out_len = hc_append_raw    (out_buf, out_len, out_sz, (const u8 *) "$HEX[", 5);
+    out_len = hc_append_hexify (out_buf, out_len, out_sz, plain_buf, (int) plain_len);
+    out_len = hc_append_chr    (out_buf, out_len, out_sz, ']');
+  }
+  else
+  {
+    out_len = hc_append_raw (out_buf, out_len, out_sz, plain_buf, (int) plain_len);
+  }
+
+  return out_len;
+}
+
 int potfile_handle_show (hashcat_ctx_t *hashcat_ctx)
 {
   hashconfig_t  *hashconfig  = hashcat_ctx->hashconfig;
@@ -1595,50 +1645,32 @@ int potfile_handle_show (hashcat_ctx_t *hashcat_ctx)
 
         tmp_buf[0] = 0;
 
-        // The two halves of a split hash are joined here. Both lengths come out of the potfile and
-        // neither is clamped on the way in, so each copy takes only the room that is left. A half
-        // hashcat wrote is at most 7 characters and MASKED_PLAIN is 10, so 20 is exactly enough for
-        // anything a clean run produces and nothing legitimate is shortened.
+        // The two halves of a split hash are joined here. Next to a half that is not cracked, the other
+        // half stays as the potfile has it, so that MASKED_PLAIN can be read. Both lengths come out of
+        // the potfile and neither is clamped on the way in, so the appenders take only the room that is
+        // left. A half hashcat wrote is at most 7 characters, 20 in $HEX[] format, and MASKED_PLAIN is
+        // 10, so nothing legitimate is shortened.
 
-        u8 mixed_buf[20] = { 0 };
+        char mixed_buf[64] = { 0 };
 
-        size_t mixed_len = 0;
+        int mixed_len = 0;
 
-        if (digests_shown[hashes_idx] == 1)
+        const bool left_cracked  = (digests_shown[hashes_idx] == 1);
+        const bool right_cracked = (hash2 == NULL) || (digests_shown[split_neighbor] == 1);
+
+        if ((left_cracked == true) && (right_cracked == true))
         {
-          const size_t take = MIN ((size_t) hash1->pw_len, sizeof (mixed_buf) - mixed_len);
-
-          memcpy (mixed_buf + mixed_len, hash1->pw_buf, take);
-
-          mixed_len += take;
+          mixed_len = potfile_join_halves (hashconfig, hash1, hash2, mixed_buf, sizeof (mixed_buf));
+        }
+        else if (left_cracked == true)
+        {
+          mixed_len = hc_append_raw (mixed_buf, mixed_len, sizeof (mixed_buf), (const u8 *) hash1->pw_buf, (int) hash1->pw_len);
+          mixed_len = hc_append_raw (mixed_buf, mixed_len, sizeof (mixed_buf), (const u8 *) MASKED_PLAIN, (int) strlen (MASKED_PLAIN));
         }
         else
         {
-          const size_t take = MIN (strlen (MASKED_PLAIN), sizeof (mixed_buf) - mixed_len);
-
-          memcpy (mixed_buf + mixed_len, MASKED_PLAIN, take);
-
-          mixed_len += take;
-        }
-
-        if (hash2)
-        {
-          if (digests_shown[split_neighbor] == 1)
-          {
-            const size_t take = MIN ((size_t) hash2->pw_len, sizeof (mixed_buf) - mixed_len);
-
-            memcpy (mixed_buf + mixed_len, hash2->pw_buf, take);
-
-            mixed_len += take;
-          }
-          else
-          {
-            const size_t take = MIN (strlen (MASKED_PLAIN), sizeof (mixed_buf) - mixed_len);
-
-            memcpy (mixed_buf + mixed_len, MASKED_PLAIN, take);
-
-            mixed_len += take;
-          }
+          mixed_len = hc_append_raw (mixed_buf, mixed_len, sizeof (mixed_buf), (const u8 *) MASKED_PLAIN, (int) strlen (MASKED_PLAIN));
+          mixed_len = hc_append_raw (mixed_buf, mixed_len, sizeof (mixed_buf), (const u8 *) hash2->pw_buf, (int) hash2->pw_len);
         }
 
         const int tmp_len = outfile_write (hashcat_ctx, (char *) out_buf, out_len, (u8 *) mixed_buf, mixed_len, 0, username, user_len, true, (char *) tmp_buf);
