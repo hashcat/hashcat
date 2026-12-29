@@ -6250,6 +6250,59 @@ int hashes_init_stage4 (hashcat_ctx_t *hashcat_ctx)
   return 0;
 }
 
+// Names a hash that cannot run together with the first one, and that first one.
+
+static void hashes_mixed_config_error (hashcat_ctx_t *hashcat_ctx, const u32 salt_pos, const u32 digest_pos)
+{
+  char *hash_buf  = (char *) hcmalloc (HCBUFSIZ_LARGE);
+  char *first_buf = (char *) hcmalloc (HCBUFSIZ_LARGE);
+
+  const int hash_len  = hash_encode (hashcat_ctx->user_options, hashcat_ctx->hashconfig, hashcat_ctx->hashes, hashcat_ctx->module_ctx, hash_buf,  HCBUFSIZ_LARGE, salt_pos, digest_pos);
+  const int first_len = hash_encode (hashcat_ctx->user_options, hashcat_ctx->hashconfig, hashcat_ctx->hashes, hashcat_ctx->module_ctx, first_buf, HCBUFSIZ_LARGE, 0, 0);
+
+  hash_buf[hash_len]   = 0;
+  first_buf[first_len] = 0;
+
+  compress_terminal_line_length (hash_buf,  47, 6);
+  compress_terminal_line_length (first_buf, 47, 6);
+
+  event_log_error (hashcat_ctx, "ERROR: Mixed configuration detected.");
+
+  event_log_warning (hashcat_ctx, "The specified target hash:");
+  event_log_warning (hashcat_ctx, "  -> %s", hash_buf);
+  event_log_warning (hashcat_ctx, "does not match the configuration of another target hash:");
+  event_log_warning (hashcat_ctx, "  -> %s", first_buf);
+  event_log_warning (hashcat_ctx, "Please run these hashes in separate cracking sessions.");
+  event_log_warning (hashcat_ctx, NULL);
+
+  hcfree (hash_buf);
+  hcfree (first_buf);
+}
+
+// The kernel a mode with module_kern_type_dynamic () picks for one hash.
+
+static u64 hashes_kern_type (hashcat_ctx_t *hashcat_ctx, const u32 salt_pos, const u32 digest_pos)
+{
+  const hashconfig_t *hashconfig = hashcat_ctx->hashconfig;
+  const hashes_t     *hashes     = hashcat_ctx->hashes;
+  const module_ctx_t *module_ctx = hashcat_ctx->module_ctx;
+
+  const salt_t *salt = &hashes->salts_buf[salt_pos];
+
+  const u32 digest_cur    = salt->digests_offset + digest_pos;
+  const u32 hook_salt_cur = (hashconfig->opts_type & OPTS_TYPE_HOOK_SALT_PER_DIGEST) ? digest_cur : salt_pos;
+
+  const char *digest    = (const char *) hashes->digests_buf    + ((u64) digest_cur    * hashconfig->dgst_size);
+  const char *esalt     = (const char *) hashes->esalts_buf     + ((u64) digest_cur    * hashconfig->esalt_size);
+  const char *hook_salt = (const char *) hashes->hook_salts_buf + ((u64) hook_salt_cur * hashconfig->hook_salt_size);
+
+  const hashinfo_t *hash_info = (hashes->hash_info != NULL) ? hashes->hash_info[digest_cur] : NULL;
+
+  const u64 kern_type = module_ctx->module_kern_type_dynamic (hashconfig, digest, salt, esalt, hook_salt, hash_info);
+
+  return kern_type;
+}
+
 int hashes_init_stage5 (hashcat_ctx_t *hashcat_ctx)
 {
   hashconfig_t         *hashconfig         = hashcat_ctx->hashconfig;
@@ -6312,26 +6365,10 @@ int hashes_init_stage5 (hashcat_ctx_t *hashcat_ctx)
 
       if (extra_tmp_size & (1ULL << 63))
       {
-        const int tmp_len = hash_encode (hashcat_ctx->user_options, hashcat_ctx->hashconfig, hashcat_ctx->hashes, hashcat_ctx->module_ctx, tmp_buf, HCBUFSIZ_LARGE, 0, 0);
-
-        tmp_buf[tmp_len] = 0;
-
-        compress_terminal_line_length (tmp_buf, 47, 6);
-
-        char *user_hash2 = strdup (tmp_buf);
-
-        event_log_error (hashcat_ctx, "ERROR: Mixed configuration detected.");
-
-        event_log_warning (hashcat_ctx, "The specified target hash:");
-        event_log_warning (hashcat_ctx, "  -> %s", user_hash);
-        event_log_warning (hashcat_ctx, "does not match the configuration of another target hash:");
-        event_log_warning (hashcat_ctx, "  -> %s", user_hash2);
-        event_log_warning (hashcat_ctx, "Please run these hashes in separate cracking sessions.");
-        event_log_warning (hashcat_ctx, NULL);
+        hashes_mixed_config_error (hashcat_ctx, (u32) salt_pos, 0);
 
         hcfree (tmp_buf);
         hcfree (user_hash);
-        hcfree (user_hash2);
 
         return -1;
       }
@@ -6341,6 +6378,26 @@ int hashes_init_stage5 (hashcat_ctx_t *hashcat_ctx)
     }
 
     hashconfig->tmp_size = extra_tmp_size;
+  }
+
+  // A session runs the one kernel the first hash picks, and a hash that needs another one would
+  // never crack in it.
+
+  if ((module_ctx->module_kern_type_dynamic != MODULE_DEFAULT) && (user_options->benchmark == false))
+  {
+    const u64 kern_type = hashes_kern_type (hashcat_ctx, 0, 0);
+
+    for (u32 salt_pos = 0; salt_pos < hashes->salts_cnt; salt_pos++)
+    {
+      for (u32 digest_pos = 0; digest_pos < hashes->salts_buf[salt_pos].digests_cnt; digest_pos++)
+      {
+        if (hashes_kern_type (hashcat_ctx, salt_pos, digest_pos) == kern_type) continue;
+
+        hashes_mixed_config_error (hashcat_ctx, salt_pos, digest_pos);
+
+        return -1;
+      }
+    }
   }
 
   return 0;
