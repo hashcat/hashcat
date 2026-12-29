@@ -39,7 +39,8 @@ def parse_pkcs12(filename):
     salt = mac_data['mac_salt'].native
     iterations = mac_data['iterations'].native
     stored_hmac = mac_data['mac']['digest'].native
-    content_data = auth_safe['content'].contents
+    # NSS writes the content in chunks. The MAC covers what the chunks hold, not their headers.
+    content_data = bytes(auth_safe['content'])
 
     hash_line = "$pkcs12$%s$%s$%s$%s$%s$%s$%s" % (
         mac_algo_numeric,
