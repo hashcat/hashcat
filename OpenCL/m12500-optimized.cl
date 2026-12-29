@@ -427,6 +427,11 @@ KERNEL_FQ KERNEL_FA void m12500_comp (KERN_ATTR_TMPS (rar3_tmp_t))
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 40 bytes, two for each character, and rules or a second word can grow
+  // the candidate past that
+
+  if (pws[gid].pw_len > 40) return;
+
   /**
    * base
    */

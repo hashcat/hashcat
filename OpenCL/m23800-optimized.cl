@@ -505,6 +505,11 @@ KERNEL_FQ KERNEL_FA void m23800_comp (KERN_ATTR_TMPS_HOOKS_ESALT (rar3_tmp_t, ra
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 40 bytes, two for each character, and rules or a second word can grow
+  // the candidate past that
+
+  if (pws[gid].pw_len > 40) return;
+
   if (hooks[gid].unpack_status != RAR3_UNPACK_OK) return;
 
   u32 crc32 = hooks[gid].crc32;

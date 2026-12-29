@@ -1090,6 +1090,10 @@ KERNEL_FQ KERNEL_FA void m00500_comp (KERN_ATTR_TMPS (md5crypt_tmp_t))
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 15 bytes, and rules or a second word can grow the candidate past that
+
+  if (pws[gid].pw_len > 15) return;
+
   const u64 lid = get_local_id (0);
 
   /**

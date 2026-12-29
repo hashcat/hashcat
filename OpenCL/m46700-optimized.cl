@@ -639,6 +639,11 @@ KERNEL_FQ KERNEL_FA void m46700_comp (KERN_ATTR_TMPS_HOOKS (rar30_tmp_t, rar30_h
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 40 bytes, two for each character, and rules or a second word can grow
+  // the candidate past that
+
+  if (pws[gid].pw_len > 40) return;
+
   // Type 1 (file-level): the host hook decrypted the entry and compared its CRC32.
 
   if (salt_bufs[SALT_POS_HOST].salt_len == 8)

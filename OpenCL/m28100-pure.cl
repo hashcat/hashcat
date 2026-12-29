@@ -319,6 +319,10 @@ KERNEL_FQ KERNEL_FA void m28100_comp (KERN_ATTR_TMPS_ESALT (winhello_tmp_t, winh
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 127 bytes, and rules or a second word can grow the candidate past that
+
+  if (pws[gid].pw_len > 127) return;
+
   const u64 lid = get_local_id (0);
 
   u32 w[32];

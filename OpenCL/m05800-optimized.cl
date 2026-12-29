@@ -504,6 +504,10 @@ KERNEL_FQ KERNEL_FA void m05800_comp (KERN_ATTR_TMPS (androidpin_tmp_t))
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 16 bytes, and rules or a second word can grow the candidate past that
+
+  if (pws[gid].pw_len > 16) return;
+
   const u64 lid = get_local_id (0);
 
   /**

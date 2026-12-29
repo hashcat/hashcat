@@ -243,6 +243,10 @@ KERNEL_FQ KERNEL_FA void m11600_comp (KERN_ATTR_TMPS_HOOKS (seven_zip_tmp_t, sev
 
   if (gid >= GID_CNT) return;
 
+  // the kernel hashes at most 20 bytes, and rules or a second word can grow the candidate past that
+
+  if (pws[gid].pw_len > 20) return;
+
   if (hooks[gid].hook_success == 0) return;
 
   // one comp pass answers for one digest of the salt (LOOP_POS); the host hook ran for
