@@ -13,6 +13,7 @@ from collections import namedtuple
 from dataclasses import dataclass
 from os import SEEK_SET
 from struct import Struct
+from sys import stderr
 from typing import List
 import json
 
@@ -347,22 +348,39 @@ def extract_version2(file):
         hash_mode = json_header['keyslots'][key]['af']['hash']
 
         kdf = json_header['keyslots'][key]['kdf']['type']
-        time = int(json_header['keyslots'][key]['kdf']['time'])
-        memory = int(json_header['keyslots'][key]['kdf']['memory'])
-        cpus = int(json_header['keyslots'][key]['kdf']['cpus'])
         salt = b64decode(json_header['keyslots'][key]['kdf']['salt'])
+
+        if kdf == 'pbkdf2':
+            # a PBKDF2 keyslot is computed the way LUKS1 does it, so the line is a version 1 line
+            # for hash-modes 295xx, which take a single hash for both PBKDF2 and the AF splitter
+            if json_header['keyslots'][key]['kdf']['hash'] != hash_mode:
+                print(f"keyslot {key}: skipped, PBKDF2 and AF splitter use different hashes", file=stderr)
+                continue
+
+            version = HeaderVersion1.VERSION
+            kdf_fields = [hash_mode]
+            cost = int(json_header['keyslots'][key]['kdf']['iterations'])
+
+            print(f"keyslot {key}: PBKDF2, use hash-modes 29511 to 29544", file=stderr)
+        else:
+            time = int(json_header['keyslots'][key]['kdf']['time'])
+            memory = int(json_header['keyslots'][key]['kdf']['memory'])
+            cpus = int(json_header['keyslots'][key]['kdf']['cpus'])
+
+            version = HeaderVersion2.VERSION
+            kdf_fields = [kdf, hash_mode]
+            cost = f"m={memory},t={time},p={cpus}"
 
         hash = SIGNATURE + "$".join(
             map(
                 str,
                 [
-                    HeaderVersion2.VERSION,
-                    kdf,
-                    hash_mode,
+                    version,
+                    *kdf_fields,
                     cipher_type,
                     cipher_mode,
                     key_size * 8,
-                    f"m={memory},t={time},p={cpus}",
+                    cost,
                     salt.hex(),
                     keyslot_encrypted_data.hex(),
                     first_sector.hex(),
