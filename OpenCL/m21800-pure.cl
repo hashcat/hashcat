@@ -96,6 +96,19 @@ DECLSPEC void hmac_sha512_run_V (PRIVATE_AS u32x *w0, PRIVATE_AS u32x *w1, PRIVA
   sha512_transform_vector (w0, w1, w2, w3, w4, w5, w6, w7, digest);
 }
 
+// Intel's compiler for Gen12 GPUs runs out of memory when it inlines this next to SHA512
+
+#if defined IS_INTEL_SDK && defined IS_GPU
+#define M21800_AES_ATTR HC_NOINLINE_ALWAYS
+#else
+#define M21800_AES_ATTR
+#endif
+
+DECLSPEC M21800_AES_ATTR void m21800_aes_key (PRIVATE_AS u32 *ks, PRIVATE_AS const u32 *key, SHM_TYPE u32a *s_te0, SHM_TYPE u32a *s_te1, SHM_TYPE u32a *s_te2, SHM_TYPE u32a *s_te3, SHM_TYPE u32a *s_td0, SHM_TYPE u32a *s_td1, SHM_TYPE u32a *s_td2, SHM_TYPE u32a *s_td3)
+{
+  AES128_set_decrypt_key (ks, key, s_te0, s_te1, s_te2, s_te3, s_td0, s_td1, s_td2, s_td3);
+}
+
 KERNEL_FQ KERNEL_FA void m21800_init (KERN_ATTR_TMPS_ESALT (electrum_tmp_t, electrum_t))
 {
   /**
@@ -488,7 +501,7 @@ KERNEL_FQ KERNEL_FA void m21800_comp (KERN_ATTR_TMPS_ESALT (electrum_tmp_t, elec
 
   u32 ks[KEYLEN];
 
-  AES128_set_decrypt_key (ks, key, s_te0, s_te1, s_te2, s_te3, s_td0, s_td1, s_td2, s_td3);
+  m21800_aes_key (ks, key, s_te0, s_te1, s_te2, s_te3, s_td0, s_td1, s_td2, s_td3);
 
   // #define AES_LEN 1024
   // in my tests it also worked with only 128 input bytes !

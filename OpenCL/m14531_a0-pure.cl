@@ -26,6 +26,38 @@ typedef struct cryptoapi
 
 } cryptoapi_t;
 
+// Intel's compiler for Gen12 GPUs runs out of memory when it inlines this next to SHA512
+
+#if defined IS_INTEL_SDK && defined IS_GPU
+#define M14531_AES_ATTR HC_NOINLINE_ALWAYS
+#else
+#define M14531_AES_ATTR
+#endif
+
+DECLSPEC M14531_AES_ATTR void m14531_aes (const u32 aes_key_len, PRIVATE_AS const u32 *ukey, PRIVATE_AS const u32 *iv, PRIVATE_AS u32 *CT, SHM_TYPE u32a *s_te0, SHM_TYPE u32a *s_te1, SHM_TYPE u32a *s_te2, SHM_TYPE u32a *s_te3, SHM_TYPE u32a *s_te4)
+{
+  u32 ks[60] = { 0 };
+
+  if (aes_key_len == 128)
+  {
+    AES128_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
+
+    AES128_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
+  }
+  else if (aes_key_len == 192)
+  {
+    AES192_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
+
+    AES192_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
+  }
+  else
+  {
+    AES256_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
+
+    AES256_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
+  }
+}
+
 KERNEL_FQ KERNEL_FA void m14531_mxx (KERN_ATTR_RULES_ESALT (cryptoapi_t))
 {
   /**
@@ -153,26 +185,7 @@ KERNEL_FQ KERNEL_FA void m14531_mxx (KERN_ATTR_RULES_ESALT (cryptoapi_t))
 
     // aes
 
-    u32 ks[60] = { 0 };
-
-    if (aes_key_len == 128)
-    {
-      AES128_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES128_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
-    else if (aes_key_len == 192)
-    {
-      AES192_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES192_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
-    else
-    {
-      AES256_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES256_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
+    m14531_aes (aes_key_len, ukey, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
 
     const u32 r0 = CT[0];
     const u32 r1 = CT[1];
@@ -326,26 +339,7 @@ KERNEL_FQ KERNEL_FA void m14531_sxx (KERN_ATTR_RULES_ESALT (cryptoapi_t))
 
     // aes
 
-    u32 ks[60] = { 0 };
-
-    if (aes_key_len == 128)
-    {
-      AES128_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES128_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
-    else if (aes_key_len == 192)
-    {
-      AES192_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES192_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
-    else
-    {
-      AES256_set_encrypt_key (ks, ukey, s_te0, s_te1, s_te2, s_te3);
-
-      AES256_encrypt (ks, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
-    }
+    m14531_aes (aes_key_len, ukey, iv, CT, s_te0, s_te1, s_te2, s_te3, s_te4);
 
     const u32 r0 = CT[0];
     const u32 r1 = CT[1];
