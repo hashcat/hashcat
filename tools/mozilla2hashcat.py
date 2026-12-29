@@ -232,6 +232,27 @@ def extract_master_password_infos(db_filepath: str, db_version: int) -> MasterPa
             return MasterPasswordInfos('aes', global_salt, entry_salt, cipher_text, no_master_password, iteration, iv,
                                        hashcat_mode=hashcat_mode)
 
+def is_key4_password_set(db_filepath: str) -> bool:
+    """
+    Indicate if a key4.db holds a primary password. An upgrade from key3.db can leave it without an entry, or with
+    the entry of an empty password, until the user types the password of key3.db.
+
+    :param db_filepath: the key4.db filepath
+    :type db_filepath: str
+    :return: True if a primary password is set
+    :rtype: bool
+    """
+    db = sqlite3.connect(db_filepath)
+    has_table = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'metaData'").fetchone()
+    has_entry = has_table and db.execute("SELECT 1 FROM metaData WHERE id = 'password'").fetchone()
+    db.close()
+
+    if not has_entry:
+        return False
+
+    return not extract_master_password_infos(db_filepath, 4).no_master_password
+
+
 def hex(b) -> str:
     """
     Returns the hexily version of the binary datas.
@@ -279,12 +300,20 @@ if __name__ == '__main__':
         db3_filepath = os.path.join(args.dir_or_db, 'key3.db')
         db4_filepath = os.path.join(args.dir_or_db, 'key4.db')
 
-        if os.path.exists(db3_filepath):
-            db_filepath = db3_filepath
-            db_type = 3
-        elif os.path.exists(db4_filepath):
+        has_db3 = os.path.exists(db3_filepath)
+        has_db4 = os.path.exists(db4_filepath)
+
+        # An upgraded profile keeps its key3.db, which still opens with the password it had at the upgrade. Once
+        # key4.db holds a password, that is the current one.
+        if has_db4 and (not has_db3 or is_key4_password_set(db4_filepath)):
             db_filepath = db4_filepath
             db_type = 4
+        elif has_db3:
+            db_filepath = db3_filepath
+            db_type = 3
+
+        if has_db3 and has_db4:
+            sys.stderr.write(f'Both key3.db and key4.db found, using {os.path.basename(db_filepath)}\n')
     elif os.path.isfile(args.dir_or_db):
         filename = os.path.basename(args.dir_or_db)
         if filename == 'key3.db':
