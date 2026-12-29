@@ -45,6 +45,7 @@ typedef struct hcwl_global
   const hcwl_header_t *h;
   const u64           *dir;
   const u8            *stream;
+  const u8            *blk_maxlen;   // v2 trailer: per-block longest word, for host-feed routing
   int                  packed;
 
 } hcwl_global_t;
@@ -201,9 +202,22 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
     return false;
   }
 
-  g->dir    = (const u64 *) (g->base + sizeof (hcwl_header_t));
-  g->stream = g->base + sizeof (hcwl_header_t) + dir_bytes;
-  g->packed = (g->h->encoding == HCWL_ENC_PACKED);
+  avail -= stream_len;
+
+  // v2 trailer: one byte per block giving that block's longest word. The dispatcher reads it to route a
+  // block whose longest word exceeds pw_max to the host feed. num_blocks bytes after the stream.
+
+  if (num_blocks > avail)
+  {
+    error_set (global_ctx, "%s: container per-block length trailer exceeds file", path);
+
+    return false;
+  }
+
+  g->dir        = (const u64 *) (g->base + sizeof (hcwl_header_t));
+  g->stream     = g->base + sizeof (hcwl_header_t) + dir_bytes;
+  g->blk_maxlen = g->stream + stream_len;
+  g->packed     = (g->h->encoding == HCWL_ENC_PACKED);
 
   // Directory: offsets into the stream that start at 0, never decrease, and end at stream_bytes. This
   // bounds every dir[] read and the byte range of every block to the stream. O(num_blocks).
@@ -252,40 +266,12 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
 
   if (g->packed == 1)
   {
-    // A container is untrusted input. An understated max_word_len would route over-long words onto the
-    // device decode path, where the decoders clamp the emitted candidate to the mode's pw_max while
-    // gidd_to_pw_t_hcwl () reconstructs the full decoded word -- so a crack would report a plaintext that
-    // does not hash to its digest. Decode every word once here and refuse a container whose longest word
-    // exceeds the declared maximum. O(words), at load only; blocks are independent, so prevlen resets at
-    // each block start, matching the device decoders and the host recovery.
-
-    {
-      u8  vprev[HCWL_MAXW + 1];
-      u8  vcur[HCWL_MAXW + 1];
-      u64 vmax = 0;
-
-      for (u64 b = 0; b < num_blocks; b++)
-      {
-        u64 voff = g->dir[b];
-        u32 vpl  = 0;
-
-        while (voff < g->dir[b + 1])
-        {
-          u32 vlen;
-
-          voff = hcwl_decode_word (g->stream, voff, stream_len, 1, vprev, &vpl, vcur, &vlen);
-
-          if (vlen > vmax) vmax = vlen;
-        }
-      }
-
-      if (vmax > g->h->max_word_len)
-      {
-        error_set (global_ctx, "%s: a container word is %llu bytes, over the declared max_word_len %u", path, (unsigned long long) vmax, g->h->max_word_len);
-
-        return false;
-      }
-    }
+    // The dispatcher routes each block by the per-block max-length trailer, sending a block whose longest
+    // word exceeds pw_max to the host feed and device-decoding the rest. The trailer is untrusted: a
+    // crafted one that understates a block only routes an over-long word to the device decoders, which
+    // clamp every emitted candidate to pw_max (fused kernels skip a longer word), and gidd_to_pw_t_hcwl ()
+    // clamps the reported word to the same bound, so a crack can only ever report the prefix that was
+    // hashed. A full per-block max-length audit lives in "hcwl verify".
 
     global_ctx->bulk_ready      = true;
     global_ctx->bulk_stream     = g->stream;
@@ -295,6 +281,7 @@ bool global_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, MAYBE_UNUSED ge
     global_ctx->bulk_num_words    = g->h->num_words;
     global_ctx->bulk_max_word_len = g->h->max_word_len;
     global_ctx->bulk_max_block_bytes = max_block_bytes;
+    global_ctx->bulk_blk_maxlen   = g->blk_maxlen;
   }
 
   return true;

@@ -22,6 +22,7 @@
 #include "feed_ctx.h"
 #include "convert.h"
 #include "user_options.h"
+#include "hcwl_format.h"
 #include "bridges.h"
 
 #ifdef WITH_BRAIN
@@ -1210,72 +1211,182 @@ typedef struct hcwl_fill_state
 {
   const u8  *stream;
   const u64 *dir;
+  const u8  *blk_maxlen;   // v2 trailer: per-block longest word; a block over pw_max routes to the host-dense path
   u64        block_size;
   u64        num_blocks;
   u64        num_words;
+  u32        pw_max;       // mode pw_max: a word longer than this is rejected, matching the host feed
+  bool       fused;        // a fused device decodes and hashes inline and skips an over-long word, so every block is eligible
+
+  // A get_work () reservation can span blocks of mixed eligibility. One batch carries a single
+  // same-eligibility run, so the unconsumed tail of the reservation is carried to the next call the way
+  // the generic feed carries flush_off/flush_cnt.
+
+  u64        flush_off;
+  u64        flush_cnt;
 
 } hcwl_fill_state_t;
 
+// A block is eligible for the device decode path when every word in it fits the mode's pw_max. The
+// per-block max length comes from the (untrusted) v2 trailer; a block over pw_max is fed on the host
+// instead, where each word is rejected individually, because an optimized hash kernel reads pw_len into
+// fixed pw_max-sized buffers and the decode path cannot drop a word from its position-indexed output. A
+// fused device decodes and hashes inline and skips an over-long word itself, so there every block is
+// eligible.
+
+static inline bool hcwl_block_eligible (const hcwl_fill_state_t *hf, const u64 b)
+{
+  if (hf->fused == true) return true;
+
+  return hf->blk_maxlen[b] <= hf->pw_max;
+}
+
 static int fill_hcwl (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, pw_batch_t *batch, void *state)
 {
-  const hcwl_fill_state_t *hf = (const hcwl_fill_state_t *) state;
+  hcwl_fill_state_t *hf = (hcwl_fill_state_t *) state;
 
   hc_timer_t timer_feed;
 
   pipe_mark (&timer_feed);
 
-  const u64 work_cnt = get_work (hashcat_ctx, device_param, (u64) -1);
+  const u64 K = hf->block_size;
 
-  if (work_cnt == 0)
+  // Take the next word range. A reservation that spanned an eligibility boundary left its tail here;
+  // consume that before reserving a fresh chunk. get_work () reserving zero is the end of the keyspace,
+  // which an empty batch signals to the pipeline.
+
+  if (hf->flush_cnt == 0)
   {
-    pipe_acc (device_param, PIPE_FEED, &timer_feed);
+    const u64 w = get_work (hashcat_ctx, device_param, (u64) -1);
 
-    return 0;   // empty batch (pw_batch_reset left pws_cnt and words_fin at 0) ends the pipeline
+    if (w == 0)
+    {
+      pipe_acc (device_param, PIPE_FEED, &timer_feed);
+
+      return 0;   // empty batch (pw_batch_reset left pws_cnt and words_fin at 0) ends the pipeline
+    }
+
+    hf->flush_off = u128_lo (device_param->words_off);
+    hf->flush_cnt = w;
   }
 
-  const u64 K         = hf->block_size;
-  const u64 words_off = u128_lo (device_param->words_off);
+  const u64 range_off = hf->flush_off;
+  const u64 range_end = range_off + hf->flush_cnt;
 
-  const u64 b_start = words_off / K;
-  const u64 b_end   = (words_off + work_cnt - 1) / K;   // inclusive; within the keyspace by get_work
-  const u64 nblocks = (b_end - b_start) + 1;
+  // One batch is a maximal run of same-eligibility blocks. Walk from range_off until the eligibility
+  // flips or the reservation ends, then carry the tail (if any) to the next call.
 
-  const u64 comp_base  = hf->dir[b_start];
-  const u64 comp_bytes = hf->dir[b_end + 1] - comp_base;
+  const u64  b_start = range_off / K;
+  const bool elig    = hcwl_block_eligible (hf, b_start);
 
-  // The covering blocks must fit the pws_comp upload buffer, which backend.c sizes for pw_comp_stride
-  // bytes per word. The bulk gate refuses a container too dense for this, but the directory is untrusted
-  // input, so bound the copy here too: a block stream that overruns the buffer stops the run rather than
-  // smashing the heap.
+  u64 stop = range_off;
 
-  if (comp_bytes > device_param->size_pws_comp)
+  while (stop < range_end)
   {
-    event_log_error (hashcat_ctx, "hcwl: compressed block batch (%" PRIu64 " bytes) exceeds device buffer (%" PRIu64 " bytes)", comp_bytes, device_param->size_pws_comp);
+    if (hcwl_block_eligible (hf, stop / K) != elig) break;
 
-    return -1;
+    const u64 block_end = (stop / K + 1) * K;
+
+    stop = (block_end < range_end) ? block_end : range_end;
   }
 
-  memcpy (batch->pws_comp, hf->stream + comp_base, comp_bytes);
+  const u64 take = stop - range_off;
+
+  hf->flush_off = stop;
+  hf->flush_cnt = range_end - stop;
 
   const u64 last_block_words = hf->num_words - ((hf->num_blocks - 1) * K);
 
-  for (u64 i = 0; i < nblocks; i++)
+  if (elig == true)
   {
-    const u64 b = b_start + i;
+    // Eligible run: every word fits pw_max, so the device decodes the covering blocks and emits this
+    // batch's window [emit_lo, emit_lo + take) of them.
 
-    batch->pws_idx[i].off = (u32) (hf->dir[b] - comp_base);
-    batch->pws_idx[i].cnt = (u32) ((b == (hf->num_blocks - 1)) ? last_block_words : K);
-    batch->pws_idx[i].len = (u32) (i * K);
+    const u64 b_end   = (stop - 1) / K;
+    const u64 nblocks = (b_end - b_start) + 1;
+
+    const u64 comp_base  = hf->dir[b_start];
+    const u64 comp_bytes = hf->dir[b_end + 1] - comp_base;
+
+    // The covering blocks must fit the pws_comp upload buffer, which backend.c sizes for pw_comp_stride
+    // bytes per word. The directory is untrusted input, so bound the copy: a block stream that overruns
+    // the buffer stops the run rather than smashing the heap.
+
+    if (comp_bytes > device_param->size_pws_comp)
+    {
+      event_log_error (hashcat_ctx, "hcwl: compressed block batch (%" PRIu64 " bytes) exceeds device buffer (%" PRIu64 " bytes)", comp_bytes, device_param->size_pws_comp);
+
+      return -1;
+    }
+
+    memcpy (batch->pws_comp, hf->stream + comp_base, comp_bytes);
+
+    for (u64 i = 0; i < nblocks; i++)
+    {
+      const u64 b = b_start + i;
+
+      batch->pws_idx[i].off = (u32) (hf->dir[b] - comp_base);
+      batch->pws_idx[i].cnt = (u32) ((b == (hf->num_blocks - 1)) ? last_block_words : K);
+      batch->pws_idx[i].len = (u32) (i * K);
+    }
+
+    batch->pws_cnt   = take;
+    batch->words_off = (u128) range_off;
+    batch->words_fin = (u128) stop;
+
+    batch->hcwl_active     = true;
+    batch->hcwl_nblocks    = nblocks;
+    batch->hcwl_comp_bytes = comp_bytes;
+    batch->hcwl_emit_lo    = range_off - (b_start * K);
   }
+  else
+  {
+    // Ineligible run: at least one word is longer than pw_max. Decode the blocks on the host into a
+    // normal dense batch, rejecting an over-long word per word exactly as the host feed does. A rejected
+    // word in -a 9 has no salt to pair with and is fatal there, so reject_fatal follows the attack mode.
 
-  batch->pws_cnt   = work_cnt;
-  batch->words_off = device_param->words_off;
-  batch->words_fin = device_param->words_off + work_cnt;
+    const u64  stream_bytes = hf->dir[hf->num_blocks];
+    const u64  b_end        = (stop - 1) / K;
+    const bool reject_fatal = (hashcat_ctx->user_options->attack_mode == ATTACK_MODE_ASSOCIATION);
 
-  batch->hcwl_active     = true;
-  batch->hcwl_nblocks    = nblocks;
-  batch->hcwl_comp_bytes = comp_bytes;
-  batch->hcwl_emit_lo    = words_off - (b_start * K);
+    u64 words_extra = 0;
+
+    pw_batch_from (batch, (u128) range_off);
+
+    for (u64 b = b_start; b <= b_end; b++)
+    {
+      const u64 blk_first = b * K;
+      const u64 blk_words = (b == (hf->num_blocks - 1)) ? last_block_words : K;
+      const u64 win_lo    = (range_off > blk_first) ? (range_off - blk_first) : 0;
+      const u64 win_hi    = (stop < (blk_first + blk_words)) ? (stop - blk_first) : blk_words;
+
+      u64 off     = hf->dir[b];
+      u32 prevlen = 0;
+      u8  prev[HCWL_MAXW + 1];
+
+      for (u64 w = 0; w < blk_words; w++)
+      {
+        u8  cur[HCWL_MAXW + 1];
+        u32 len;
+
+        off = hcwl_decode_word (hf->stream, off, stream_bytes, 1, prev, &prevlen, cur, &len);   // bulk path is packed only
+
+        if (w <  win_lo) continue;
+        if (w >= win_hi) break;
+
+        if (len > hf->pw_max)
+        {
+          if (fill_reject (hashcat_ctx, reject_fatal, batch, &words_extra, (u128) (blk_first + w), 0) == -1) return -1;
+        }
+        else
+        {
+          pw_add (batch, device_param->kernel_power, cur, (int) len);
+        }
+      }
+    }
+
+    batch->words_fin = (u128) stop;
+  }
 
   pipe_acc (device_param, PIPE_FEED, &timer_feed);
 
@@ -1369,6 +1480,12 @@ static int pipe_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
     device_param->hcwl_comp_bytes = batch->hcwl_comp_bytes;
     device_param->hcwl_emit_lo    = batch->hcwl_emit_lo;
     device_param->hcwl_emit_cnt   = pws_cnt;
+    // gidd_to_pw_t_hcwl reports the clamped length the active decode kernel emitted. The strided and
+    // fused paths cap at pw_max; the coalesced kernel also caps at its FCWL_MAXW (30, the same literal the
+    // gate in calc_run uses) shared-memory slot. Report the same bound, so a crafted container that routed
+    // an over-long word onto the coalesced kernel can still only report the prefix that was hashed.
+    device_param->hcwl_pw_max     = hashcat_ctx->hashconfig->pw_max;
+    if ((device_param->hcwl_coalesced == true) && (device_param->hcwl_fused == false) && (device_param->hcwl_pw_max > 30)) device_param->hcwl_pw_max = 30;
 
     device_param->pcfg_cells_buf  = batch->pcfg_cells;
     device_param->pcfg_wmap_buf   = batch->pcfg_wmap;
@@ -1917,28 +2034,30 @@ static int calc_run (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
       #endif
 
       // --stdout prints candidates instead of hashing and reads them from the host-staged pw_t, which the
-      // bulk device decode never fills -- it would print empty buffers. Fall back to the host feed
+      // bulk device decode never fills, so it would print empty buffers. Fall back to the host feed
       // (thread_next decodes each word) so --stdout emits the real words.
       //
-      // The host feed rejects any word longer than hashconfig->pw_max. The generic decode path has no such
-      // guard -- it would stage an over-long word into pw_t that an optimized hash kernel then reads past
-      // its fixed buffers -- so keep a container whose longest word exceeds pw_max off the decode path and
-      // let the host feed take it and reject per word. The fused kernels skip over-long words themselves, so
-      // a fused run is exempt. The decoders also clamp the emitted length to pw_max, so a header that
-      // understates its longest word still cannot slip one through to an optimized kernel.
+      // An over-long word is no longer a whole-container veto: fill_hcwl () routes each block by its
+      // recorded max length, sending a block whose longest word exceeds pw_max to a host-decoded dense
+      // batch (which rejects it per word) and device-decoding the rest. So the only reasons left to give
+      // up the device path are a base rule, the brain, or --stdout.
 
       if ((attack_kern == ATTACK_KERN_STRAIGHT)
        && (base_ctx->global_ctx.bulk_ready == true)
        && (base_rule_noop == true)
        && (brain_bulk_block == false)
-       && (hashcat_ctx->user_options->stdout_flag == false)
-       && ((device_param->hcwl_fused == true) || (base_ctx->global_ctx.bulk_max_word_len <= hashcat_ctx->hashconfig->pw_max)))
+       && (hashcat_ctx->user_options->stdout_flag == false))
       {
         hfs.stream     = base_ctx->global_ctx.bulk_stream;
         hfs.dir        = base_ctx->global_ctx.bulk_dir;
+        hfs.blk_maxlen = base_ctx->global_ctx.bulk_blk_maxlen;
         hfs.block_size = base_ctx->global_ctx.bulk_block_size;
         hfs.num_blocks = base_ctx->global_ctx.bulk_num_blocks;
         hfs.num_words  = base_ctx->global_ctx.bulk_num_words;
+        hfs.pw_max     = hashcat_ctx->hashconfig->pw_max;
+        hfs.fused      = device_param->hcwl_fused;
+        hfs.flush_off  = 0;
+        hfs.flush_cnt  = 0;
 
         // A batch stages its covering blocks into pws_comp, which backend.c sizes for pw_comp_stride bytes
         // per word. A container dense enough that a batch's blocks exceed that buffer cannot use the device

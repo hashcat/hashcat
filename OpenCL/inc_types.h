@@ -2187,6 +2187,7 @@ typedef struct kernel_param
   u64 hcwl_emit_lo;         // 48
   u64 hcwl_emit_cnt;        // 49
   u64 hcwl_comp_bytes;      // 50
+  u32 hcwl_pw_max;          // 51 - fused kernels skip (and count in the result buffer) a word longer than this
 
 } kernel_param_t;
 

@@ -2435,13 +2435,21 @@ static int gidd_to_pw_t_hcwl (const hc_device_param_t *device_param, const u64 g
     off = hcwl_decode_word (stream, off, device_param->hcwl_comp_bytes, 1, prev, &prevlen, cur, &len);
   }
 
+  // The device decoders clamp the emitted candidate to the mode's pw_max (and the fused kernels skip a
+  // longer word), so report the same clamped length: a crafted container that understates max_word_len
+  // can still only crack the prefix that was actually hashed.
+
+  u32 emit = len;
+
+  if (device_param->hcwl_pw_max != 0 && emit > device_param->hcwl_pw_max) emit = device_param->hcwl_pw_max;
+
   for (int i = 0; i < 64; i++) pw->i[i] = 0;
 
   u8 *dst = (u8 *) pw->i;
 
-  for (u32 i = 0; i < len; i++) dst[i] = cur[i];
+  for (u32 i = 0; i < emit; i++) dst[i] = cur[i];
 
-  pw->pw_len = len;
+  pw->pw_len = emit;
 
   return 0;
 }
@@ -6086,7 +6094,7 @@ static void pcfg_cells_unpin (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
 // digests_offset_host and the innerloop's il_cnt into kernel_param, and bitmap_mask was set at session
 // setup. Only the launch's own fields are set here, the two dedicated container arguments are bound, and
 // m04000_fcwl is launched over the staged blocks. check_cracked () runs in the caller, as it does after
-// an ordinary kernel. CUDA and HIP only for now; other backends keep the device decode path.
+// an ordinary kernel. CUDA, HIP, and OpenCL; Metal keeps the device decode path.
 int run_fcwl_fused (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param, const u64 pws_pos)
 {
   device_param->kernel_param.pws_pos         = pws_pos;
@@ -6094,6 +6102,7 @@ int run_fcwl_fused (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param,
   device_param->kernel_param.hcwl_emit_lo    = device_param->hcwl_emit_lo;
   device_param->kernel_param.hcwl_emit_cnt   = device_param->hcwl_emit_cnt;
   device_param->kernel_param.hcwl_comp_bytes = device_param->hcwl_comp_bytes;
+  device_param->kernel_param.hcwl_pw_max     = hashcat_ctx->hashconfig->pw_max;
 
   // The fused recipe kernel's two dedicated trailing arguments (KERN_ATTR_FCWL): fcwl_stream (the
   // compressed byte stream) and fcwl_dir (the pw_idx_t block directory). Every other slot is the
@@ -6103,6 +6112,14 @@ int run_fcwl_fused (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param,
   device_param->kernel_params[26] = hc_dev_kern_arg (device_param, HC_DEV_BUF_PWS_IDX);
 
   if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_KERNEL_PARAM], 0, &device_param->kernel_param, device_param->size_kernel_params) == -1) return -1;
+
+  // The result buffer's second u32 is the fused over-pw_max reject counter (m01000_fcwl / m04000_fcwl
+  // atomic-inc it per skipped word). Zero it before the launch; it is read back and booked below. [0] is
+  // the crack count and is managed by the caller's check_cracked (), so only [1] is touched here.
+
+  u32 hcwl_reject_zero = 0;
+
+  if (hc_dev_memcpy_h2d (hashcat_ctx, device_param, device_param->d_buf[HC_DEV_BUF_RESULT], sizeof (u32), &hcwl_reject_zero, sizeof (u32)) == -1) return -1;
 
   // CUDA and HIP take num_elements as the grid (the block count); OpenCL takes it as the total work-item
   // count rounded up to the workgroup. The kernel's block >= GID_CNT guard covers the rounded-up tail.
@@ -6155,6 +6172,17 @@ int run_fcwl_fused (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param,
 
     if (hc_clFinish (hashcat_ctx, device_param->opencl_command_queue) == -1) return -1;
   }
+
+  // The fused kernel skipped every decoded word longer than pw_max rather than hashing a prefix. Read the
+  // count and stash it; run_cracker_loop () moves those words out of done and into rejected when it books
+  // this launch's progress, so the Rejected total matches a plaintext run rather than double-counting the
+  // skips as both done and rejected.
+
+  u32 hcwl_rejects = 0;
+
+  if (hc_dev_memcpy_d2h (hashcat_ctx, device_param, &hcwl_rejects, device_param->d_buf[HC_DEV_BUF_RESULT], sizeof (u32), sizeof (u32)) == -1) return -1;
+
+  device_param->hcwl_fused_rejects = (u64) hcwl_rejects;
 
   return 0;
 }
@@ -7677,7 +7705,16 @@ static int run_cracker_loop (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *devi
         }
         else
         {
-          status_ctx->words_progress_done[salt_pos] += launch_step;
+          // A fused hcwl launch skipped every over-pw_max word on the device instead of hashing it, so
+          // move those from done to rejected (scaled the same way launch_step is) rather than counting a
+          // skip as both done and rejected. run_fcwl_fused () left the count in hcwl_fused_rejects.
+
+          const u64 fused_rej = ((device_param->hcwl_active == true) && (device_param->hcwl_fused == true))
+                              ? progress_step (hashcat_ctx, device_param, device_param->hcwl_fused_rejects, innerloop_left)
+                              : 0;
+
+          status_ctx->words_progress_done[salt_pos]     += launch_step - fused_rej;
+          status_ctx->words_progress_rejected[salt_pos] += fused_rej;
         }
 
         hc_thread_mutex_unlock (status_ctx->mux_counter);
@@ -15028,7 +15065,7 @@ static int backend_session_setup_kernel_types (hashcat_ctx_t *hashcat_ctx, hc_de
     }
 
     // hcwl fused decode for NTLM (optimized program): m01000_fcwl decodes an .hcwl container and hashes
-    // NTLM inline (OpenCL/m01000_a0-optimized.cl -- NTLM has no pure a0 kernel). It has no rule loop and
+    // NTLM inline (OpenCL/m01000_a0-optimized.cl; NTLM has no pure a0 kernel). It has no rule loop and
     // relies on the 27-byte NTLM single-block limit, so register it only for an -O straight run with no
     // rules on CUDA, HIP, and OpenCL (Metal uses the decode path). -r / -g NTLM falls back to the device
     // decode path, which applies the rules in the normal optimized kernel. This is the per-mode fused
@@ -16664,7 +16701,7 @@ int backend_session_begin (hashcat_ctx_t *hashcat_ctx)
     device_param->size_root_css   = size_root_css;
     device_param->size_markov_css = size_markov_css;
 
-    u64 size_results = sizeof (u32);
+    u64 size_results = 2 * sizeof (u32);   // [0] = crack count (mark_hash); [1] = fused over-pw_max reject count
 
     device_param->size_results = size_results;
 

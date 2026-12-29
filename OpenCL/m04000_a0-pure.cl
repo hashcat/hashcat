@@ -479,6 +479,12 @@ KERNEL_FQ KERNEL_FA void m04000_fcwl (KERN_ATTR_FCWL ())
 
     const u64 cand = staged - emit_lo;
 
+    // A word longer than the recipe's pw_max is rejected by the normal path (the host feed drops it before
+    // upload), so skip it rather than rule-and-hash it, which would record a crack the plaintext run never
+    // produces. d_return_buf[1] is the device reject counter run_fcwl_fused books under Rejected.
+
+    if (pw_len > kernel_param->hcwl_pw_max) { hc_atomic_inc (&d_return_buf[1]); continue; }
+
     pw_t word;
 
     for (u32 i = 0; i < 64; i++) word.i[i] = 0;

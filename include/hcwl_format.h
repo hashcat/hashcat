@@ -14,6 +14,11 @@
 // (src/feeds/feed_hcwl.c) cannot drift. The full layout is documented in tools/hcwl.c; in brief:
 //
 //   header (48 bytes, little-endian) | block directory (u64 x (num_blocks+1)) | front-coded stream
+//   | per-block max word length (u8 x num_blocks)
+//
+// The trailer after the stream holds, per block, the longest word that block decodes to. It is host
+// routing metadata and is not uploaded to the device: the dispatcher sends a block whose longest word
+// exceeds the mode's pw_max to the host feed, which rejects it per word, and device-decodes the rest.
 //
 // Each block holds block_size words; the first word of a block is stored whole (lcp 0), the rest as
 // a shared-prefix length plus the differing suffix. Blocks are independently decodable, which is
@@ -23,7 +28,7 @@
 // compiler runs on the same class of host, so no byte swapping is performed.
 
 #define HCWL_MAGIC        "HCWL"
-#define HCWL_VERSION      1u
+#define HCWL_VERSION      2u     // v2 appends a per-block max-length trailer (see layout above)
 #define HCWL_MAXW         255u   // longest word kept; lcp and slen each fit in one byte
 
 #define HCWL_ENC_2BYTE    0u     // per word: [lcp:u8][slen:u8][suffix]

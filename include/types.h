@@ -2385,12 +2385,14 @@ typedef struct hc_device_param
   // repurposed block directory and runs gpu_decompress_fc, which emits only words in the device's
   // assigned window [hcwl_emit_lo, hcwl_emit_lo + hcwl_emit_cnt) of the staged blocks.
   bool    hcwl_active;
-  bool    hcwl_coalesced;   // container is K=16 with short words: use the coalesced decode kernel
+  bool    hcwl_coalesced;   // container has blocks of at most 32 words and short words: use the coalesced decode kernel
   bool    hcwl_fused;       // this device built m04000_fcwl: decode and hash inline, no pw_t staged
   u64     hcwl_nblocks;
   u64     hcwl_comp_bytes;
   u64     hcwl_emit_lo;
   u64     hcwl_emit_cnt;
+  u32     hcwl_pw_max;      // hashconfig->pw_max mirror; gidd_to_pw_t_hcwl clamps the reported word to it, matching the device decoders
+  u64     hcwl_fused_rejects; // words the last fused launch skipped as over-pw_max; run_cracker_loop books them under Rejected
 
   u32     kernel_params_mp_buf32[PARAMCNT];
   u64     kernel_params_mp_buf64[PARAMCNT];
@@ -3947,6 +3949,7 @@ typedef struct generic_global_ctx
   u64         bulk_num_words;
   u64         bulk_max_word_len;
   u64         bulk_max_block_bytes;
+  const u8   *bulk_blk_maxlen;   // v2 per-block longest-word trailer; dispatcher routes a long-word block to the host feed
 
 } generic_global_ctx_t;
 

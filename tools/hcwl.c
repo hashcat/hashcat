@@ -15,8 +15,8 @@
 // multi-billion-word, tens-of-GB corpora, which an interpreted implementation
 // cannot do in acceptable time. It streams the input in file order and never
 // holds a per-word array, so it scales to arbitrarily large inputs. Sorting, if
-// desired, is a preprocessing step (LC_ALL=C sort) - a sorted input front-codes
-// ~20% smaller, but real popularity-ordered lists already share prefixes locally
+// desired, is a preprocessing step (LC_ALL=C sort): a sorted input front-codes
+// a little smaller, but real popularity-ordered lists already share prefixes locally
 // and preserving order keeps time-to-first-crack priority.
 //
 // Build:
@@ -31,10 +31,11 @@
 //
 // Container layout (all integers little-endian):
 //   header (48 bytes) | block directory (u64 x (num_blocks+1)) | front-coded stream
+//   | per-block max word length (u8 x num_blocks)
 //
 //   header:
 //     char magic[4]      "HCWL"
-//     u32  version       = 1
+//     u32  version       = 2
 //     u32  block_size    K (words per block)
 //     u32  max_word_len  longest word kept (words longer were skipped); <= 255
 //     u32  encoding      0 = HCWL_ENC_2BYTE, 1 = HCWL_ENC_PACKED
@@ -46,6 +47,10 @@
 //   block directory: num_blocks+1 byte offsets into the stream (relative to stream
 //   start); entry i is where block i begins, the final entry is the stream length.
 //   Blocks are independently decodable and double as restore/seek checkpoints.
+//
+//   per-block max word length: num_blocks bytes, one per block, giving that block's longest decoded
+//   word. Host routing metadata (not uploaded): a block whose longest word exceeds the mode's pw_max
+//   is fed on the host, which rejects it per word, and the rest device-decode.
 //
 //   stream, per block of K words (first word in a block has lcp = 0, stored whole):
 //     HCWL_ENC_2BYTE : [lcp:u8][slen:u8][suffix: slen bytes]
@@ -59,10 +64,15 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#endif
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -113,6 +123,27 @@ static size_t unhexify (const u8 *buf, const size_t len, u8 *out)
 
 // ---- file mapping ----
 
+// Map a file read-only for streaming. mmap on POSIX, a CreateFileMapping view on Windows; both let the
+// OS page a tens-of-GB input in on demand rather than loading it into RAM. unmap_file () releases it.
+#if defined(_WIN32)
+static const u8 *map_file (const char *path, size_t *sz)
+{
+  HANDLE fh = CreateFileA (path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+  if (fh == INVALID_HANDLE_VALUE) { fprintf (stderr, "open %s failed\n", path); exit (1); }
+  LARGE_INTEGER fsz;
+  if (GetFileSizeEx (fh, &fsz) == 0) { fprintf (stderr, "GetFileSizeEx failed\n"); exit (1); }
+  *sz = (size_t) fsz.QuadPart;
+  if (*sz == 0) { CloseHandle (fh); return NULL; }
+  HANDLE mh = CreateFileMappingA (fh, NULL, PAGE_READONLY, 0, 0, NULL);
+  CloseHandle (fh);   // the mapping keeps the file alive
+  if (mh == NULL) { fprintf (stderr, "CreateFileMapping failed\n"); exit (1); }
+  const u8 *p = (const u8 *) MapViewOfFile (mh, FILE_MAP_READ, 0, 0, 0);
+  CloseHandle (mh);   // the view keeps the mapping alive
+  if (p == NULL) { fprintf (stderr, "MapViewOfFile failed\n"); exit (1); }
+  return p;
+}
+static void unmap_file (const u8 *p, size_t sz) { (void) sz; if (p != NULL) UnmapViewOfFile ((void *) p); }
+#else
 static const u8 *map_file (const char *path, size_t *sz)
 {
   int fd = open (path, O_RDONLY);
@@ -127,6 +158,15 @@ static const u8 *map_file (const char *path, size_t *sz)
   close (fd);
   return p;
 }
+static void unmap_file (const u8 *p, size_t sz) { if (p != NULL) munmap ((void *) p, sz); }
+#endif
+
+// 64-bit file seek: the output container's directory can push the stream start past 2 GB.
+#if defined(_WIN32)
+static int hcwl_fseek (FILE *f, long long off, int whence) { return _fseeki64 (f, off, whence); }
+#else
+static int hcwl_fseek (FILE *f, long long off, int whence) { return fseeko (f, (off_t) off, whence); }
+#endif
 
 // Resolve one input line [s,we) to a candidate: decode $HEX in place into scratch.
 // Returns pointer to candidate bytes (either into the mapping or scratch) and its length.
@@ -147,7 +187,7 @@ static const u8 *resolve_word (const u8 *s, const u8 *we, u8 *scratch, size_t *o
     // The $HEX[...] body decodes to (L-6)/2 bytes, written straight into the caller's HCWL_MAXW+1 scratch.
     // The caller's length guard runs only after we return, so bound it HERE: a word that would decode past
     // the buffer is over-length anyway, so report its decoded length (the caller skips and warns on it) and
-    // do NOT decode -- otherwise a crafted "$HEX[<512+ hex chars>]" in an untrusted wordlist overflows scratch.
+    // do NOT decode: otherwise a crafted "$HEX[<512+ hex chars>]" in an untrusted wordlist overflows scratch.
     const size_t dlen = (L - 6) / 2;
     if (dlen > HCWL_MAXW) { *out_len = dlen; return s; }
     *out_len = unhexify (s, L, scratch);
@@ -224,6 +264,7 @@ typedef struct
   int     prev_is_buf;
   const u8 *mapend;
   u8     *scratch;
+  u8     *blk_maxlen;   // per-block longest word, written as the v2 trailer
   u8      prevbuf[HCWL_MAXW + 1];
 } bstate_t;
 
@@ -275,18 +316,20 @@ static inline void fc_encode (bstate_t *S, const u8 *w, u32 L)
   else                 { S->prev = w;               S->prev_is_buf = 0; }
   S->prevlen = L;
   if (L > S->maxw) S->maxw = L;
+  if ((u8) L > S->blk_maxlen[S->bidx - 1]) S->blk_maxlen[S->bidx - 1] = (u8) L;   // bidx-1 is this word's block
   S->widx++;
   if (++S->incnt == S->K) S->incnt = 0;
 }
 
 static int build (const char *in, const char *out, u32 encoding)
 {
-  // K=32 is the balanced default: it is the largest block the coalesced decode kernel accepts, so every
-  // non-fused mode gets that fast decoder rather than the slow strided one, while the fused kernels (NTLM
-  // with -O, multi-hash recipe) still run at about 80% of their large-block peak on it. A run cracking only
-  // a fused mode can rebuild at HCWL_K=256 for that last ~20% -- the fused kernels like big blocks and are
-  // not bound by the decode kernel's 32-word limit. The directory is staged one batch at a time, so K only
-  // trades container file size, not device memory.
+  // K=32 is the balanced default: it is the largest block the coalesced decode kernel accepts, so a
+  // non-fused mode can take that kernel where it is the faster one on the GPU (which decode kernel wins is
+  // hardware-dependent), while keeping the fused kernels near their peak. A run cracking only a fused mode
+  // (NTLM with -O, or a multi-hash recipe) can rebuild at HCWL_K=256, which the fused kernels prefer; the
+  // gain is GPU-dependent, roughly 10% on an RTX 4090 and little on others, and it forces every non-fused
+  // mode onto the strided kernel. The directory is staged one batch at a time, so K only trades container
+  // file size, not device memory.
 
   u32 K = 32u;
   const char *e = getenv ("HCWL_K");
@@ -320,7 +363,7 @@ static int build (const char *in, const char *out, u32 encoding)
 
   FILE *f = fopen (out, "wb+");
   if (!f) { perror ("fopen out"); return 1; }
-  if (fseeko (f, (off_t) stream_start, SEEK_SET) != 0) { perror ("seek"); return 1; }
+  if (hcwl_fseek (f, (long long) stream_start, SEEK_SET) != 0) { perror ("seek"); return 1; }
 
   u64 *dir = malloc (dir_bytes);
   if (!dir) { fprintf (stderr, "oom dir\n"); return 1; }
@@ -328,9 +371,12 @@ static int build (const char *in, const char *out, u32 encoding)
   u8 *obuf = malloc (OBUF_SIZE);
   if (!obuf) { fprintf (stderr, "oom obuf\n"); return 1; }
 
+  u8 *blk_maxlen = calloc (nblocks, 1);
+  if (!blk_maxlen) { fprintf (stderr, "oom blk_maxlen\n"); return 1; }
+
   bstate_t S;
   memset (&S, 0, sizeof S);
-  S.f = f; S.obuf = obuf; S.dir = dir; S.K = K;
+  S.f = f; S.obuf = obuf; S.dir = dir; S.K = K; S.blk_maxlen = blk_maxlen;
   S.packed = (encoding == HCWL_ENC_PACKED);
   S.mapend = end;
   u8 scratch2[HCWL_MAXW + 1];
@@ -385,6 +431,10 @@ static int build (const char *in, const char *out, u32 encoding)
   fc_flush (&S);
   dir[S.bidx] = S.stream_len;   // sentinel; S.bidx must now equal nblocks
 
+  // v2 trailer: per-block longest word. The file position is already at the end of the stream, so write
+  // it here before the header and directory go in at the front.
+  fwrite (blk_maxlen, 1, nblocks, f);
+
   hcwl_header_t h;
   memset (&h, 0, sizeof h);
   memcpy (h.magic, HCWL_MAGIC, 4);
@@ -397,13 +447,14 @@ static int build (const char *in, const char *out, u32 encoding)
   h.num_words    = S.widx;
   h.stream_bytes = S.stream_len;
 
-  if (fseeko (f, 0, SEEK_SET) != 0) { perror ("seek"); return 1; }
+  if (hcwl_fseek (f, 0, SEEK_SET) != 0) { perror ("seek"); return 1; }
   fwrite (&h, sizeof h, 1, f);
   fwrite (dir, 1, dir_bytes, f);
   fclose (f);
   free (dir);
+  free (blk_maxlen);
   free (obuf);
-  munmap ((void *) p, sz);
+  unmap_file (p, sz);
 
   double bpw_stream = (double) S.stream_len / S.widx;
   double bpw_total  = (double) (S.stream_len + dir_bytes) / S.widx;
@@ -508,7 +559,7 @@ static int dump (const char *path, long N)
 
 // ---- verify: re-stream the original input and assert every word matches ----
 
-typedef struct { const u8 *p, *end; u8 scratch[HCWL_MAXW + 1]; u64 mism; } verify_ctx_t;
+typedef struct { const u8 *p, *end; u8 scratch[HCWL_MAXW + 1]; u64 mism; u32 maxw; } verify_ctx_t;
 
 // advance to the next valid input word; returns pointer+len or NULL at end
 static const u8 *next_input_word (verify_ctx_t *v, size_t *out_len)
@@ -528,6 +579,7 @@ static const u8 *next_input_word (verify_ctx_t *v, size_t *out_len)
 static void verify_cb (const u8 *w, u32 len, u64 idx, void *vctx)
 {
   verify_ctx_t *v = vctx;
+  if (len > v->maxw) v->maxw = len;
   size_t ilen;
   const u8 *iw = next_input_word (v, &ilen);
   if (iw == NULL) { v->mism++; return; }
@@ -548,16 +600,45 @@ static int verify (const char *in, const char *out)
   if (hcwl_open (out, &r)) return 1;
   size_t isz;
   const u8 *ip = map_file (in, &isz);
-  verify_ctx_t v = { ip ? skip_bom (ip, isz) : NULL, ip ? ip + isz : NULL, {0}, 0 };
+  verify_ctx_t v = { ip ? skip_bom (ip, isz) : NULL, ip ? ip + isz : NULL, {0}, 0, 0 };
+  // Each block must decode to exactly K words (the last to the remainder). The device decoders read the
+  // cnt the directory gives per block, while the host feed and this walk stop at the block's byte
+  // boundary, so a block whose byte range holds a different number of words decodes differently on the
+  // two. Audit the per-block count here, where the whole container is already being decoded.
+
+  int       blocks_ok = 1;
+  const u64 K         = r.h.block_size;
+  const u64 last_words = r.h.num_words - (r.h.num_blocks - 1) * K;
+
   u64 total = 0;
-  for (u64 b = 0; b < r.h.num_blocks; b++) total += decode_block (&r, b, total, verify_cb, &v);
+
+  for (u64 b = 0; b < r.h.num_blocks; b++)
+  {
+    const u64 got  = decode_block (&r, b, total, verify_cb, &v);
+    const u64 want = (b == (r.h.num_blocks - 1)) ? last_words : K;
+
+    if (got != want)
+    {
+      if (blocks_ok) fprintf (stderr, "block %llu holds %llu words, expected %llu (device reads cnt per block; a mismatch decodes differently on host and device)\n", (unsigned long long) b, (unsigned long long) got, (unsigned long long) want);
+
+      blocks_ok = 0;
+    }
+
+    total += got;
+  }
 
   // input must now be exhausted too
   size_t tail;
   const u8 *extra = next_input_word (&v, &tail);
-  int ok = (v.mism == 0) && (extra == NULL) && (total == r.h.num_words);
-  printf ("verify %s vs %s: words=%llu mismatches=%llu %s\n",
-          in, out, (unsigned long long) total, (unsigned long long) v.mism, ok ? "OK" : "FAIL");
+
+  // The header's max_word_len is trusted at load (hashcat bounds and clamps rather than rescanning), so
+  // audit it here: the true longest decoded word must equal the declared maximum.
+  int maxw_ok = (v.maxw == r.h.max_word_len);
+
+  int ok = (v.mism == 0) && (extra == NULL) && (total == r.h.num_words) && maxw_ok && blocks_ok;
+  printf ("verify %s vs %s: words=%llu mismatches=%llu maxw=%u declared=%u blocks=%s %s\n",
+          in, out, (unsigned long long) total, (unsigned long long) v.mism, v.maxw, r.h.max_word_len, blocks_ok ? "ok" : "BAD", ok ? "OK" : "FAIL");
+  if (maxw_ok == 0) fprintf (stderr, "max_word_len mismatch: longest decoded word is %u, header declares %u\n", v.maxw, r.h.max_word_len);
   return ok ? 0 : 1;
 }
 

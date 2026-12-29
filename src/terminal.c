@@ -4896,8 +4896,8 @@ void status_display (hashcat_ctx_t *hashcat_ctx)
 
   if (user_options->slow_candidates == true) device_generator = false;
 
-  // An hcwl container run may decode the compressed blocks on the device -- fused into the hash kernel, or
-  // into a candidate buffer -- or fall back to the host feed. Those are different engines, so name them
+  // An hcwl container run may decode the compressed blocks on the device (fused into the hash kernel, or
+  // into a candidate buffer) or fall back to the host feed. Those are different engines, so name them
   // rather than reporting every container run as a host generator (the only other hint, Guess.Base reading
   // "Feed (hcwl)", does not say which path is live). The path is a per-device runtime choice set once the
   // first batch is staged, so report the device path if any running device took it.

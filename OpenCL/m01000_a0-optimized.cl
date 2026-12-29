@@ -270,7 +270,7 @@ KERNEL_FQ KERNEL_FA void m01000_s16 (KERN_ATTR_RULES ())
 }
 
 // FCWL fusion for NTLM: one thread per staged front-coded block decodes its words and hashes them inline
-// as NTLM (MD4 of UTF-16LE), with no pw_t materialized -- the device-side destination of an .hcwl
+// as NTLM (MD4 of UTF-16LE), with no pw_t materialized. This kernel is the device-side destination of an .hcwl
 // container on a straight -a 0 -O run. Mirrors m04000_fcwl (the recipe fused kernel): fcwl_stream and
 // fcwl_dir carry the container (bound by run_fcwl_fused), words outside [emit_lo, emit_lo + emit_cnt) are
 // decoded to carry the front-coding prefix but not hashed, and a crack records the launch-local index
@@ -279,11 +279,11 @@ KERNEL_FQ KERNEL_FA void m01000_s16 (KERN_ATTR_RULES ())
 // Words are decoded with the same 255-byte clamp and comp_bytes read-bound as the other decoders (safe
 // against a crafted container; feed_hcwl validates only the envelope, not the stream body). A decoded word
 // longer than 27 (the NTLM single-MD4-block limit) is SKIPPED unhashed, matching the normal -O path's
-// too_long rejection -- it is not truncated, which would fabricate a crack with an unverifiable plaintext.
+// too_long rejection; it is not truncated, which would fabricate a crack with an unverifiable plaintext.
 
 // NTLM hashes words of at most 27 bytes; a longer word is skipped below. A word this kernel hashes shares
 // at most its own length with the word before it, so an in-range word never needs more than the first
-// bytes of any earlier word -- even across longer words in a block, whose tails only feed other long words
+// bytes of any earlier word, even across longer words in a block, whose tails only feed other long words
 // that are themselves skipped. A decode window sized to the kernel's own limit (rounded up to 32) therefore
 // reconstructs every word this kernel will hash, and stays in registers. Sizing prev/cur to the container
 // format's 255-byte maximum instead spilled them to local memory and cost about 20x throughput.
@@ -380,7 +380,7 @@ KERNEL_FQ KERNEL_FA void m01000_fcwl (KERN_ATTR_FCWL ())
     // rejected as too long by the normal -O path, so skip it rather than hash a truncated prefix (which
     // would record a crack at a word that does not NTLM to the matched digest).
 
-    if (pw_len > 27) continue;
+    if (pw_len > 27) { hc_atomic_inc (&d_return_buf[1]); continue; }   // count the skip; run_fcwl_fused books d_return_buf[1] under Rejected
 
     // NTLM = MD4 (UTF-16LE (pw)). Build the single MD4 message block straight from the decoded bytes.
 

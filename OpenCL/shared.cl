@@ -216,7 +216,7 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc (KERN_ATTR_GPU_DECOMPRESS_FC)
 // hcwl: coalesced-write front-coded decode (the throughput path). One workgroup is one warp of FCWL_WS
 // lanes handling FCWL_WS blocks of FCWL_K words. Phase 1: each lane decodes its block into shared memory.
 // Phase 2: the lanes cooperatively write each block's pw_t, one lane per u32 slot, so the stores to a pw_t
-// are coalesced across the warp -- the fix for the uncoalesced 256-byte stores that cap the strided kernel.
+// are coalesced across the warp, the fix for the uncoalesced 256-byte stores that cap the strided kernel.
 // Handles blocks of up to FCWL_K words and words no longer than FCWL_MAXW; the dispatcher routes only
 // block_size <= FCWL_K (and max_word_len <= FCWL_MAXW) here, larger blocks take the strided kernel. Emits
 // only the assigned window, as the strided one does.
@@ -254,7 +254,7 @@ KERNEL_FQ KERNEL_FA void gpu_decompress_fc_co (KERN_ATTR_GPU_DECOMPRESS_FC)
     for (u32 w = 0; w < bcnt; w++)
     {
       // The .hcwl container is untrusted. The _co kernel is selected only when the header claims
-      // max_word_len <= 32, but that header is attacker-settable, so decode defensively as hcwl_decode_word
+      // max_word_len <= 30, but that header is attacker-settable, so decode defensively as hcwl_decode_word
       // does: clamp lcp to the previous word's length, advance off by the suffix the stream carries (so the
       // cursor stays aligned even if a word overflows the FCWL_MAXW slot), and clamp the copy to the slot.
 
