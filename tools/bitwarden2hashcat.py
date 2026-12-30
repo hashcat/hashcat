@@ -2,7 +2,7 @@
 """Utility to extract Bitwarden hash for hashcat from Google Chrome / Firefox / Desktop local data"""
 
 #
-# Script to extract the hash for use with hashcat mode 23400.
+# Script to extract the hash for use with hashcat mode 23400, or mode 23430 for clients from 2026.4.0 on.
 #
 # Based on bitwarden2john.py https://github.com/willstruggle/john/blob/master/bitwarden2john.py
 #
@@ -1009,6 +1009,182 @@ def process_file_pin(filename):
             print("%s: the PIN unlock data could not be read (%s: %s)" % (user_id, type(e).__name__, e), file=sys.stderr)
 
 
+#
+# The master password unlock data of clients from 2026.4.0 on, for mode 23430.
+#
+# These clients no longer write masterKeyHash. They keep the salt, the KDF settings and the user
+# key wrapped under the master key in user_<id>_masterPasswordUnlock_masterPasswordUnlockKey.
+#
+# Like process_json(), this reads the active account only. A store that the readers above handle
+# still goes to them and gives a -m 23400 line. The LevelDB and Firefox readers above predate
+# masterKeyHash, so a browser store with that leftover key gives a -m 23430 line.
+#
+
+import contextlib
+import io
+
+VAULT_SIGNATURE = "$bitwarden-vault$"
+
+
+def vault_store(filename):
+    # Leave any error, including a missing module, for process_file() to report
+
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            if os.path.isdir(filename):
+                store = pin_store_leveldb(filename)
+            elif filename.endswith(".sqlite"):
+                store = pin_store_sqlite(filename)
+            elif filename.endswith(".json"):
+                store = pin_store_json(filename)
+            else:
+                return None
+    except (Exception, SystemExit):
+        return None
+
+    if isinstance(store, dict) is False:
+        return None
+
+    return store
+
+
+def vault_has_legacy(filename, store, user_id):
+    if os.path.isdir(filename):
+        return ("authenticatedAccounts" in store) or ("userEmail" in store)
+
+    if filename.endswith(".sqlite"):
+        # process_sqlite() either returns or raises, and an empty list means it skipped the account
+
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                process_sqlite(filename)
+        except (Exception, SystemExit):
+            return False
+
+        return True
+
+    try:
+        _, key_hash, iterations, _ = extract_json_profile_new(user_id, store)
+    except (KeyError, TypeError):
+        key_hash, iterations = None, None
+    except Exception:
+        return True
+
+    if key_hash and iterations:
+        return True
+
+    if "authenticatedAccounts" in store:
+        return True
+
+    return all(k in store for k in ("rememberedEmail", "keyHash", "kdfIterations"))
+
+
+def vault_line(unlock):
+    salt = unlock.get("salt")
+
+    if isinstance(salt, str) is False:
+        raise ValueError("the salt is missing")
+
+    # The clients trim and lowercase the salt before they derive the master key
+
+    salt = salt.strip().lower().encode("utf-8")
+
+    if (len(salt) == 0) or (len(salt) > 256):
+        raise ValueError("the salt is %d bytes, expected 1 to 256" % len(salt))
+
+    iterations = unlock["kdf"].get("iterations")
+
+    if (isinstance(iterations, bool) is True) or (isinstance(iterations, int) is False):
+        raise ValueError("invalid PBKDF2 iteration count %r" % (iterations,))
+
+    if (iterations < 1) or (iterations > 0xffffffff):
+        raise ValueError("invalid PBKDF2 iteration count %r" % (iterations,))
+
+    wrapped = unlock.get("masterKeyWrappedUserKey")
+
+    if isinstance(wrapped, str) is False:
+        raise ValueError("the wrapped user key is not an EncString")
+
+    iv, ct, mac = pin_encstring(wrapped)
+
+    b64 = lambda x: base64.b64encode(x).decode("ascii")
+
+    line = "%s0*%d*%s*%s*%s*%s" % (VAULT_SIGNATURE, iterations, b64(salt), b64(iv), b64(ct), b64(mac))
+
+    return line
+
+
+def vault_find(filename):
+    store = vault_store(filename)
+
+    if store is None:
+        return None
+
+    user_id = pin_get(store, "global_account_activeAccountId")
+
+    if isinstance(user_id, str) is False:
+        return None
+
+    unlock = pin_get(store, "user_%s_masterPasswordUnlock_masterPasswordUnlockKey" % user_id)
+
+    # A null value is what a logged out account leaves, and process_file() already reports that
+
+    if (unlock is None) or (vault_has_legacy(filename, store, user_id) is True):
+        return None
+
+    return store, user_id, unlock
+
+
+def process_file_vault(filename, legacy=False):
+    # Whatever goes wrong in this lookup must not stop a run that process_file() would continue
+
+    try:
+        found = vault_find(filename)
+    except (Exception, SystemExit):
+        found = None
+
+    if found is None:
+        process_file(filename, legacy)
+
+        return
+
+    store, user_id, unlock = found
+
+    email = pin_account_email(store, user_id)
+
+    label = user_id if email is None else "%s (%s)" % (user_id, email)
+
+    try:
+        if isinstance(unlock, dict) is False:
+            raise ValueError("it is not an object")
+
+        kdf = unlock.get("kdf")
+
+        if isinstance(kdf, dict) is False:
+            raise ValueError("the KDF settings are missing")
+
+        kdf_type = kdf.get("kdfType")
+
+        if (isinstance(kdf_type, bool) is True) or (isinstance(kdf_type, int) is False):
+            raise ValueError("invalid kdfType %r" % (kdf_type,))
+
+        if is_pbkdf2(label, kdf_type) is False:
+            return
+
+        line = vault_line(unlock)
+    except Exception as e:
+        print("%s: the master password unlock data could not be read (%s: %s)" % (label, type(e).__name__, e), file=sys.stderr)
+
+        return
+
+    print(line)
+
+    print("%s: use -m 23430" % label, file=sys.stderr)
+
+    if legacy:
+        print("--legacy has no effect on mode 23430.", file=sys.stderr)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", type=str, nargs="+")
@@ -1024,4 +1200,4 @@ if __name__ == "__main__":
         if args.pin:
             process_file_pin(p)
         else:
-            process_file(p, args.legacy)
+            process_file_vault(p, args.legacy)
