@@ -1756,9 +1756,8 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
 
   // One way needs no timing, but its count still has to be the one that runs. backend.c sets the
   // way from variants[0] and leaves the count at the tuning-db pin, while the buffers were sized for
-  // the list. A module whose tuning-db block cannot yet see the backend's own buffers pins more than
-  // its list holds, and launching the pin then writes past the parts. The warmup below still runs,
-  // because nothing has been timed.
+  // the list. Where the pin is more than the list holds, launching it writes past the parts. The
+  // warmup below still runs, because nothing has been timed.
 
   if (variants_cnt == 1)
   {
@@ -1904,9 +1903,15 @@ static int autotune_variants (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *dev
     if (rate[i] > rate[best]) best = i;
   }
 
-  // a launch that failed to time leaves the setting backend.c made
+  // A launch that failed to time leaves the way backend.c set, which is the first one. The count has to
+  // be the one listed with it, for the same reason as with a single way above.
 
-  if (rate[best] == 0) return 0;
+  if (rate[best] == 0)
+  {
+    *kernel_accel = variants[0].kernel_accel;
+
+    return 0;
+  }
 
   u32 pick = best;
 
@@ -2092,6 +2097,7 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 {
   const hashconfig_t   *hashconfig   = hashcat_ctx->hashconfig;
   const backend_ctx_t  *backend_ctx  = hashcat_ctx->backend_ctx;
+  const module_ctx_t   *module_ctx   = hashcat_ctx->module_ctx;
   const straight_ctx_t *straight_ctx = hashcat_ctx->straight_ctx;
   const user_options_t *user_options = hashcat_ctx->user_options;
 
@@ -2159,11 +2165,24 @@ static int autotune (hashcat_ctx_t *hashcat_ctx, hc_device_param_t *device_param
 
   if (user_options->force == true)
   {
-    device_param->kernel_accel   = kernel_accel_min;
+    u32 kernel_accel_force = kernel_accel_min;
+
+    // backend.c set the first way a module lists, and that way's buffers are only sized for its count
+
+    if (module_ctx->module_tune_variants != MODULE_DEFAULT)
+    {
+      tune_variant_t variants[TUNE_VARIANTS_MAX];
+
+      const u32 variants_cnt = module_ctx->module_tune_variants (hashconfig, user_options, hashcat_ctx->user_options_extra, hashcat_ctx->hashes, device_param, variants, TUNE_VARIANTS_MAX);
+
+      if (variants_cnt > 0) kernel_accel_force = MIN (kernel_accel_force, variants[0].kernel_accel);
+    }
+
+    device_param->kernel_accel   = kernel_accel_force;
     device_param->kernel_loops   = kernel_loops_min;
     device_param->kernel_threads = kernel_threads_min;
     device_param->hardware_power = autotune_hardware_power (hashcat_ctx, device_param, kernel_threads_min);
-    device_param->kernel_power   = device_param->hardware_power * kernel_accel_min;
+    device_param->kernel_power   = device_param->hardware_power * kernel_accel_force;
   }
 
   // start engine

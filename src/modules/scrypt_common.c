@@ -170,9 +170,10 @@ static u64 scrypt_available_mem (const u32 scrypt_r, const hc_device_param_t *de
   // The buffers hashcat sizes for itself come off the top as well. Without them the V buffers and
   // those buffers claim the same memory, and a large ruleset then puts the total past the card: a
   // rule on the device is 128 bytes, so 25 million of them take 3 GiB, which is more than this whole
-  // reserve holds.
+  // reserve holds. The tuning-db block runs before backend.c sets size_fixed, so this reads
+  // size_fixed_pre, and the count pinned there comes from the same list the V buffers are sized for.
 
-  const u64 reserve_mem = fixed_mem + spill_mem + runtime_mem + device_param->size_fixed;
+  const u64 reserve_mem = fixed_mem + spill_mem + runtime_mem + device_param->size_fixed_pre;
 
   const u64 usable_mem = MIN (device_param->device_available_mem, (device_param->device_maxmem_alloc * 4));
 
@@ -257,6 +258,9 @@ static void scrypt_tune_variants_selftest_first (tune_variant_t *variants, const
 //
 // clamp_to_device holds the counts to the kernel_accel_max the device's buffers were sized for, which
 // is only known once the tuning-db block below has been read.
+//
+// The list is never empty. Without a variant autotune would leave the count at the tuning-db pin, and
+// no buffer would be sized for it.
 
 static u32 scrypt_tune_variants (const hashconfig_t *hashconfig, const user_options_t *user_options, const user_options_extra_t *user_options_extra, const hashes_t *hashes, const hc_device_param_t *device_param, const bool clamp_to_device, tune_variant_t *variants, const u32 variants_size)
 {
@@ -419,6 +423,24 @@ static u32 scrypt_tune_variants (const hashconfig_t *hashconfig, const user_opti
 
       if ((fit >= accel_cap) && (t >= SCRYPT_TMTO_REACH)) break;
     }
+  }
+
+  // Less than one work group fits, or the device has too few processors for one. One candidate is left,
+  // at the lowest TMTO it fits at. Its V is a single allocation. The reserve of scrypt_available_mem ()
+  // is generous, and a high TMTO costs many times the work, so a V up to its fixed part is taken even
+  // where nothing is left above the reserve. The backend refuses the device if that does not fit.
+
+  if (variants_cnt == 0)
+  {
+    const u64 single_mem = MIN (MAX (available_mem, (u64) 128 * 1024 * 1024), device_param->device_maxmem_alloc);
+
+    u32 t = tmto_lo;
+
+    while ((t < tmto_hi) && (scrypt_candidate_v_size (scrypt_N, scrypt_r, t) > single_mem)) t++;
+
+    const u32 tune = t | ((coop == true) ? SCRYPT_TUNE_LANES4 : 0);
+
+    variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, 1, 1.0);
   }
 
   scrypt_tune_variants_selftest_first (variants, variants_cnt);
@@ -727,10 +749,9 @@ u64 scrypt_module_extra_buffer_size (MAYBE_UNUSED const hashconfig_t *hashconfig
     // backend.c splits this four ways and gives each part kernel_accel_max / 4 shares of
     // size / kernel_accel_max bytes, the first parts a share more where that does not divide.
     // Candidate c lives in part c & 3, so every part has to hold the most any variant puts in one,
-    // and the size is worked back from that. Without a variant the kernel runs one candidate at
-    // TMTO 0, see the seed in backend.c.
+    // and the size is worked back from that.
 
-    u64 part_need = (variants_cnt == 0) ? scrypt_candidate_v_size (scrypt_N, scrypt_r, 0) : 0;
+    u64 part_need = 0;
 
     for (u32 i = 0; i < variants_cnt; i++)
     {

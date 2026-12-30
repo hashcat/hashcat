@@ -656,8 +656,8 @@ static u64 yescrypt_size_per_accel (const hashes_t *hashes)
 }
 
 // The memory a device's V buffers may take. scrypt_available_mem () is the same figure for the
-// scrypt helper. What is different here is where it is read: this helper decides the candidate count
-// in the tuning-db block, and backend.c then hands the extra buffer out per work item as the size
+// scrypt helper. As there, it is first read in the tuning-db block: this helper decides the candidate
+// count in it, and backend.c then hands the extra buffer out per work item as the size
 // the hook returns divided by kernel_accel_max. So the count the block writes is the only lever on
 // the V memory, and the budget has to know the fixed buffers at that point. size_fixed_pre is what
 // backend.c sums for exactly that, and both callers here read it, so the seed and the enumeration
