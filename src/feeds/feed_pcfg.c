@@ -302,6 +302,22 @@ typedef struct
 
   u64 bytes;
 
+  // The longest guess the model can write, in bytes, and what a bounded run left out of it.
+
+  u32 maxbytes;
+  u32 drop_tr;
+  u32 drop_ip;
+
+  // Which ruleset it was read from, and whether only its summary is here. A stub has every count and
+  // none of the tables, see omen_sum_load ().
+
+  u32  root;
+  bool stub;
+
+  // Whether a file it came from stopped on a read error. Such a model is never kept as a summary.
+
+  bool broken;
+
 } pcfg_omen_t;
 
 typedef struct
@@ -374,6 +390,16 @@ typedef struct
 
   u64              omen_keyspace;
   u64              omen_bytes;
+
+  // Set while a model is a stub. The rulesets are kept for as long as it may still have to be read.
+
+  bool                omen_stub;
+  struct pcfg_root   *omen_roots;
+  u32                 omen_nroots;
+
+  // The first position the threads generate. It is zero unless the escape was left out.
+
+  u128 start;
 
   u32              m_lines;
   bool             omen_want;
@@ -1744,7 +1770,7 @@ typedef struct
 
 } pcfg_merge_t;
 
-typedef struct
+typedef struct pcfg_root
 {
 
   char *dir;
@@ -7304,6 +7330,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
     if (strcmp (key, "encoding") == 0) om->utf8 = ((strcmp (val, "utf8") == 0) || (strcmp (val, "utf-8") == 0));
   }
 
+  if (hc_ferror (&fp) != 0) om->broken = true;
+
   hc_fclose (&fp);
 
   if ((ngram < 2) || (ngram > PCFG_OMEN_MAXNGRAM))
@@ -7387,6 +7415,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
 
     rcnt++;
   }
+
+  if (hc_ferror (&fp) != 0) om->broken = true;
 
   hc_fclose (&fp);
 
@@ -7482,6 +7512,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
     nip++;
   }
 
+  if (hc_ferror (&fp) != 0) om->broken = true;
+
   hc_fclose (&fp);
 
   if ((omen_oom == true) || (ctxi.failed == true) || (chri.failed == true))
@@ -7555,6 +7587,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
     }
   }
 
+  if (hc_ferror (&fp) != 0) om->broken = true;
+
   hc_fclose (&fp);
 
   om->kmax = ln_seen;
@@ -7598,6 +7632,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
 
       if (t > bmax) bmax = t;
     }
+
+    if (hc_ferror (&fp) != 0) om->broken = true;
 
     hc_fclose (&fp);
   }
@@ -7780,10 +7816,8 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
   hcfree (ip_lvl);
   hcfree (chr_off);
 
-  if (((drop_tr > 0) || (drop_ip > 0)) && (global_ctx->quiet == false))
-  {
-    pmsg (pg, "pcfg: OMEN escape gave up %u transitions and %u openings that span more than one byte, so that the %u to %u bytes this run was given is what it counts", drop_tr, drop_ip, pg->pwmin, pg->pwmax);
-  }
+  om->drop_tr = drop_tr;
+  om->drop_ip = drop_ip;
 
   // How many bytes a guess of k transitions can occupy, read off the model instead of assumed. The
   // walk lays down one initial prefix and then one character per transition, and both carry their
@@ -7839,6 +7873,16 @@ static int omen_load_one (generic_global_ctx_t *global_ctx, const pcfg_global_t 
 
       om->ln_cnt++;
     }
+  }
+
+  // The widest opening, plus the most steps any of the lengths takes at the widest character.
+
+  {
+    u32 kmost = 0;
+
+    for (u32 i = 0; i < om->ln_cnt; i++) if (om->ln_k[i] > kmost) kmost = om->ln_k[i];
+
+    om->maxbytes = ip_hi + (kmost * ch_hi);
   }
 
   const size_t plane = (size_t) om->nctx;
@@ -8002,6 +8046,474 @@ static double omen_mass_pct (const pcfg_root_t *roots, const u32 nroots)
   return pct;
 }
 
+// The escape's tables are the dearest thing a start builds, and a run whose --skip begins past the last
+// OMEN level reads none of them. What such a run still needs is their sizes and the count of each level,
+// because every position behind the escape rests on those. So they are kept in a file of their own, and
+// a run that has it can lay out the same order without building a table.
+//
+// Everything in it is a function of the five files named here and of the length bounds, which is what
+// the key hashes. PCFG_OMEN_SUM_VERSION changes whenever omen_load_one () counts differently.
+
+#define PCFG_OMEN_SUM_MAGIC   0x4e454d4f47464350ULL
+#define PCFG_OMEN_SUM_VERSION 1
+#define PCFG_OMEN_SUM_LVLS    ((PCFG_OMEN_MAXLVL * 8) + 2)
+#define PCFG_OMEN_SUM_BUF     (1 << 20)
+
+static const char *PCFG_OMEN_FILES[] = { "Omen/config.txt", "Omen/CP.level", "Omen/IP.level", "Omen/LN.level", "Omen/pcfg_omen_prob.txt" };
+
+#define PCFG_OMEN_FILES_CNT (sizeof (PCFG_OMEN_FILES) / sizeof (PCFG_OMEN_FILES[0]))
+
+typedef struct
+{
+  u64 magic;
+  u64 version;
+  u64 key;
+  u64 bytes;
+
+  u32 clen;
+  u32 utf8;
+  u32 kmax;
+  u32 bmax;
+  u32 nctx;
+  u32 tr_cnt;
+  u32 cbuf_len;
+  u32 nip;
+  u32 ln_cnt;
+  u32 ln_drop;
+  u32 maxbytes;
+  u32 drop_tr;
+  u32 drop_ip;
+  u32 reserved;
+
+  double tprob[PCFG_OMEN_SUM_LVLS];
+  u64    tcnt [PCFG_OMEN_SUM_LVLS];
+
+  // A paw64 over everything above.
+
+  u64 sum;
+
+} pcfg_omen_sum_t;
+
+// Zero where a file cannot be read, which keeps the run off the summary altogether.
+
+static u64 omen_sum_key (const pcfg_global_t *pg, const pcfg_root_t *r)
+{
+  paw64_ctx_t st;
+
+  paw64_init (&st, 0);
+
+  const u32 named = (pg->pw_named == true) ? 1 : 0;
+
+  paw64_update (&st, &pg->pwmin, sizeof (pg->pwmin));
+  paw64_update (&st, &pg->pwmax, sizeof (pg->pwmax));
+  paw64_update (&st, &named,     sizeof (named));
+
+  u8 *buf = (u8 *) hcmalloc (PCFG_OMEN_SUM_BUF);
+
+  if (buf == NULL) return 0;
+
+  for (u32 i = 0; i < PCFG_OMEN_FILES_CNT; i++)
+  {
+    HCFILE fp;
+
+    if (root_open (r, PCFG_OMEN_FILES[i], &fp) == false)
+    {
+      hcfree (buf);
+
+      return 0;
+    }
+
+    u64 total = 0;
+
+    while (true)
+    {
+      const size_t got = hc_fread (buf, 1, PCFG_OMEN_SUM_BUF, &fp);
+
+      if ((got == 0) || (got == (size_t) -1)) break;
+
+      paw64_update (&st, buf, got);
+
+      total += got;
+    }
+
+    const bool bad = (hc_ferror (&fp) != 0);
+
+    hc_fclose (&fp);
+
+    if (bad == true)
+    {
+      hcfree (buf);
+
+      return 0;
+    }
+
+    // The length closes each file, so bytes moved from one to the next do not hash alike.
+
+    paw64_update (&st, &total, sizeof (total));
+  }
+
+  hcfree (buf);
+
+  const u64 h = paw64_final (&st);
+
+  return h;
+}
+
+static char *omen_sum_path (const generic_global_ctx_t *global_ctx, const pcfg_global_t *pg, const u64 key, const bool make)
+{
+  if (pg->cache_ok == false) return NULL;
+  if (global_ctx->cache_dir == NULL) return NULL;
+  if (key == 0) return NULL;
+
+  char *dir = NULL;
+
+  hc_asprintf (&dir, "%s/feeds/pcfg", global_ctx->cache_dir);
+
+  if (dir == NULL) return NULL;
+
+  if (make == true) hc_mkdir_rec (dir, 0700);
+
+  char *path = NULL;
+
+  hc_asprintf (&path, "%s/%016" PRIx64 "-%u.omen", dir, key, PCFG_OMEN_SUM_VERSION);
+
+  hcfree (dir);
+
+  return path;
+}
+
+static bool omen_sum_read (const generic_global_ctx_t *global_ctx, const pcfg_global_t *pg, const u64 key, pcfg_omen_sum_t *os)
+{
+  char *path = omen_sum_path (global_ctx, pg, key, false);
+
+  if (path == NULL) return false;
+
+  HCFILE fp;
+
+  const bool open = hc_fopen_raw (&fp, path, "rb");
+
+  hcfree (path);
+
+  if (open == false) return false;
+
+  const bool full = (hc_fread (os, sizeof (pcfg_omen_sum_t), 1, &fp) == 1);
+
+  hc_fclose (&fp);
+
+  if (full == false) return false;
+
+  if (os->magic   != PCFG_OMEN_SUM_MAGIC)   return false;
+  if (os->version != PCFG_OMEN_SUM_VERSION) return false;
+  if (os->key     != key)                   return false;
+  if (os->bmax    >= PCFG_OMEN_SUM_LVLS)    return false;
+
+  const u64 sum = paw64 (os, offsetof (pcfg_omen_sum_t, sum), 0);
+
+  const bool same = (sum == os->sum);
+
+  return same;
+}
+
+static void omen_sum_fill (const pcfg_omen_t *om, const u64 key, pcfg_omen_sum_t *os)
+{
+  memset (os, 0, sizeof (pcfg_omen_sum_t));
+
+  os->magic    = PCFG_OMEN_SUM_MAGIC;
+  os->version  = PCFG_OMEN_SUM_VERSION;
+  os->key      = key;
+  os->bytes    = om->bytes;
+  os->clen     = om->clen;
+  os->utf8     = (om->utf8 == true) ? 1 : 0;
+  os->kmax     = om->kmax;
+  os->bmax     = om->bmax;
+  os->nctx     = om->nctx;
+  os->tr_cnt   = om->tr_cnt;
+  os->cbuf_len = om->cbuf_len;
+  os->nip      = om->nip;
+  os->ln_cnt   = om->ln_cnt;
+  os->ln_drop  = om->ln_drop;
+  os->maxbytes = om->maxbytes;
+  os->drop_tr  = om->drop_tr;
+  os->drop_ip  = om->drop_ip;
+
+  for (u32 t = 0; t <= om->bmax; t++)
+  {
+    os->tprob[t] = om->tprob[t];
+    os->tcnt [t] = om->tcnt[t];
+  }
+
+  os->sum = paw64 (os, offsetof (pcfg_omen_sum_t, sum), 0);
+}
+
+// Written beside the name and moved onto it, as pcfg_cache_save () does, because several machines may
+// share the cache folder.
+//
+// The key was taken before the model was read, so it is taken again here. A ruleset directory that
+// changed in between would leave the counts of one ruleset under the key of another. A summary that is
+// there already but says something else is replaced, because this run has just counted the model itself.
+
+static void omen_sum_save (const generic_global_ctx_t *global_ctx, const pcfg_global_t *pg, const pcfg_root_t *r, const pcfg_omen_t *om, const u64 key)
+{
+  if (key == 0) return;
+  if (om->broken == true) return;
+
+  pcfg_omen_sum_t os;
+  pcfg_omen_sum_t have;
+
+  omen_sum_fill (om, key, &os);
+
+  if ((omen_sum_read (global_ctx, pg, key, &have) == true) && (have.sum == os.sum)) return;
+
+  if (omen_sum_key (pg, r) != key) return;
+
+  char *path = omen_sum_path (global_ctx, pg, key, true);
+
+  if (path == NULL) return;
+
+  char *tmp = NULL;
+
+  hc_asprintf (&tmp, "%s.%016" PRIx64 ".tmp", path, hc_tmp_tag ());
+
+  if (tmp == NULL) { hcfree (path); return; }
+
+  HCFILE fp;
+
+  if (hc_fopen_raw (&fp, tmp, "wb") == false) { hcfree (tmp); hcfree (path); return; }
+
+  const bool ok = (hc_fwrite (&os, sizeof (os), 1, &fp) == 1);
+
+  hc_fclose (&fp);
+
+  // unlink first: rename refuses an existing target on Windows.
+
+  if (ok == true) unlink (path);
+
+  if ((ok == false) || (rename (tmp, path) != 0)) unlink (tmp);
+
+  hcfree (tmp);
+  hcfree (path);
+}
+
+// A model with its counts and none of its tables.
+
+static bool omen_sum_load (const generic_global_ctx_t *global_ctx, const pcfg_global_t *pg, pcfg_omen_t *om, const u64 key)
+{
+  pcfg_omen_sum_t os;
+
+  if (omen_sum_read (global_ctx, pg, key, &os) == false) return false;
+
+  om->tprob = (double *) hccalloc (os.bmax + 1, sizeof (double));
+  om->tcnt  = (u64 *)    hccalloc (os.bmax + 1, sizeof (u64));
+
+  if ((om->tprob == NULL) || (om->tcnt == NULL))
+  {
+    omen_free (om);
+
+    memset (om, 0, sizeof (pcfg_omen_t));
+
+    return false;
+  }
+
+  om->bytes    = os.bytes;
+  om->clen     = os.clen;
+  om->utf8     = (os.utf8 != 0);
+  om->kmax     = os.kmax;
+  om->bmax     = os.bmax;
+  om->nctx     = os.nctx;
+  om->tr_cnt   = os.tr_cnt;
+  om->cbuf_len = os.cbuf_len;
+  om->nip      = os.nip;
+  om->ln_cnt   = os.ln_cnt;
+  om->ln_drop  = os.ln_drop;
+  om->maxbytes = os.maxbytes;
+  om->drop_tr  = os.drop_tr;
+  om->drop_ip  = os.drop_ip;
+  om->stub     = true;
+
+  for (u32 t = 0; t <= om->bmax; t++)
+  {
+    om->tprob[t] = os.tprob[t];
+    om->tcnt [t] = os.tcnt[t];
+  }
+
+  return true;
+}
+
+// The first position the run asks for. A restore point replaces --skip, and it can lie in front of it
+// where the command line changed since it was written.
+
+static u128 omen_from (const pcfg_global_t *pg)
+{
+  const u128 skip = pg->hcctx->user_options->skip;
+
+  const restore_ctx_t *restore_ctx = pg->hcctx->restore_ctx;
+
+  if (restore_ctx == NULL) return skip;
+  if (restore_ctx->restore_execute == false) return skip;
+  if (restore_ctx->rd == NULL) return skip;
+
+  const u128 at = u128_join (restore_ctx->words_cur_hi, restore_ctx->rd->words_cur);
+
+  const u128 from = MIN (skip, at);
+
+  return from;
+}
+
+// Whether this run may start from the summary. Only a plain pcfg run has positions that are --skip's
+// own: one that is a phase of another attack is seeked by that attack. lookup= walks the tables.
+
+static bool omen_may_stub (const generic_global_ctx_t *global_ctx, const pcfg_global_t *pg)
+{
+  if (pg->cache_ok == false) return false;
+  if (pg->lookup != NULL) return false;
+  if (pg->acct_cnt > 0) return false;
+  if (global_ctx->cache_dir == NULL) return false;
+  if (pg->hcctx == NULL) return false;
+
+  const user_options_t *user_options = pg->hcctx->user_options;
+
+  if (user_options == NULL) return false;
+  if (user_options->skip == 0) return false;
+  if (user_options->attack_mode != ATTACK_MODE_GENERIC) return false;
+
+  const u32 typed = user_options->attack_mode_typed;
+
+  const bool plain = (typed == ATTACK_MODE_PCFG) || (typed == ATTACK_MODE_GENERIC);
+
+  return plain;
+}
+
+static void omen_roots_free (pcfg_global_t *pg)
+{
+  if (pg->omen_roots == NULL) return;
+
+  roots_free (pg->omen_roots, pg->omen_nroots);
+
+  hcfree (pg->omen_roots);
+
+  pg->omen_roots  = NULL;
+  pg->omen_nroots = 0;
+}
+
+// Reads the tables a stub left out. The order was laid out on the summary, so a model that does not
+// come out the same is refused.
+
+static bool omen_complete (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const pcfg_root_t *roots)
+{
+  if (pg->omen_stub == false) return true;
+
+  if (roots == NULL)
+  {
+    gerr (global_ctx, "pcfg: the OMEN tables are wanted and the ruleset is no longer open");
+
+    return false;
+  }
+
+  for (u32 m = 0; m < pg->omen_cnt; m++)
+  {
+    pcfg_omen_t *om = &pg->omen[m];
+
+    if (om->stub == false) continue;
+
+    const pcfg_root_t *r = &roots[om->root];
+
+    pcfg_omen_t full;
+
+    memset (&full, 0, sizeof (full));
+
+    const int rc = omen_load_one (global_ctx, pg, &full, r);
+
+    if (rc == -1) return false;
+
+    bool same = (rc == 0);
+
+    if (same == true)
+    {
+      pcfg_omen_sum_t a;
+      pcfg_omen_sum_t b;
+
+      omen_sum_fill (om,    0, &a);
+      omen_sum_fill (&full, 0, &b);
+
+      same = (a.sum == b.sum);
+    }
+
+    if (same == false)
+    {
+      omen_free (&full);
+
+      gerr (global_ctx, "%s: the OMEN summary in the cache does not describe this ruleset. Run it once with cache=0, or remove the .omen files", r->dir);
+
+      return false;
+    }
+
+    full.root = om->root;
+
+    omen_free (om);
+
+    om[0] = full;
+  }
+
+  pg->omen_stub = false;
+
+  omen_roots_free (pg);
+
+  return true;
+}
+
+// Called once the order is laid out, with the levels --skip counts in. A run that starts where the last
+// OMEN level ends, or behind it, keeps the stub.
+
+static bool omen_settle (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const pcfg_root_t *roots, const u32 *cost, const u128 *pref, const u32 cnt)
+{
+  if (pg->omen_stub == false) return true;
+
+  u32  last = 0;
+  bool any  = false;
+
+  for (u32 i = 0; i < pg->omen_lvl_cnt; i++)
+  {
+    if (pg->omen_lvl[i].cnt == 0) continue;
+
+    if (pg->omen_lvl[i].cost > last) last = pg->omen_lvl[i].cost;
+
+    any = true;
+  }
+
+  // The escape comes last inside its level, so it ends where the level does.
+
+  u128 end = 0;
+
+  for (u32 li = 0; (li < cnt) && (any == true); li++)
+  {
+    if (cost[li] > last) break;
+
+    end = pref[li + 1];
+  }
+
+  const u128 from = omen_from (pg);
+
+  if (from < end)
+  {
+    const bool rc = omen_complete (global_ctx, pg, roots);
+
+    return rc;
+  }
+
+  pg->start = from;
+
+  omen_roots_free (pg);
+
+  if ((global_ctx->quiet == false) && (any == true))
+  {
+    char end_buf[U128_DEC_SIZE];
+
+    pmsg (pg, "pcfg: OMEN tables left out, the escape ends at position %s and this run starts behind it", u128_to_dec (end_buf, end));
+  }
+
+  return true;
+}
+
 static bool omen_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, const pcfg_root_t *roots, const u32 nroots)
 {
   if (pg->omen_want == false)
@@ -8025,15 +8537,31 @@ static bool omen_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, cons
 
   u32 with_dir = 0;
 
+  const bool may_stub = omen_may_stub (global_ctx, pg);
+
   for (u32 i = 0; i < nroots; i++)
   {
     pcfg_omen_t *om = &pg->omen[pg->omen_cnt];
 
-    const int rc = omen_load_one (global_ctx, pg, om, &roots[i]);
+    const u64 key = (pg->cache_ok == true) ? omen_sum_key (pg, &roots[i]) : 0;
 
-    if (rc == -1) return false;
+    if ((may_stub == false) || (omen_sum_load (global_ctx, pg, om, key) == false))
+    {
+      const int rc = omen_load_one (global_ctx, pg, om, &roots[i]);
 
-    if (rc == 1) continue;
+      if (rc == -1) return false;
+
+      if (rc == 1) continue;
+
+      omen_sum_save (global_ctx, pg, &roots[i], om, key);
+    }
+
+    om->root = i;
+
+    if (((om->drop_tr > 0) || (om->drop_ip > 0)) && (global_ctx->quiet == false))
+    {
+      pmsg (pg, "pcfg: OMEN escape gave up %u transitions and %u openings that span more than one byte, so that the %u to %u bytes this run was given is what it counts", om->drop_tr, om->drop_ip, pg->pwmin, pg->pwmax);
+    }
 
     with_dir++;
 
@@ -8106,6 +8634,8 @@ static bool omen_load (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, cons
     }
 
     pg->omen_bytes += om->bytes;
+
+    if (om->stub == true) pg->omen_stub = true;
 
     pg->omen_cnt++;
   }
@@ -8270,6 +8800,8 @@ static bool omen_unrank (pcfg_global_t *pg, pcfg_thread_t *th, const u32 oi, u64
 {
   const pcfg_omen_lvl_t *ol = &pg->omen_lvl[oi];
   const pcfg_omen_t     *om = &pg->omen[ol->mi];
+
+  if (om->stub == true) return false;
 
   const u32 t = ol->lvl;
 
@@ -11198,6 +11730,8 @@ static bool unrank_unit (pcfg_global_t *pg, u128 n, pcfg_thread_t *th)
   {
     const u32 oi = si - pg->structs_cnt;
 
+    if (pg->omen_stub == true) return false;
+
     const u64 batch = omen_batch (pg);
     const u64 cnt   = pg->omen_lvl[oi].cnt;
     const u64 start = u128_lo (n) * batch;
@@ -12069,7 +12603,15 @@ static int plain_emit (pcfg_global_t *pg, pcfg_thread_t *th, u8 *out_buf, const 
 
   if (th->valid == false)
   {
-    if (unrank (pg, th->pos, th) == false) return GENERIC_RC_EOF;
+    // Behind a stub the only thing that fails is a position in the escape, and that is not the end of
+    // the input.
+
+    if (unrank (pg, th->pos, th) == false)
+    {
+      if (pg->omen_stub == true) return GENERIC_RC_ERROR;
+
+      return GENERIC_RC_EOF;
+    }
   }
 
   // A candidate that spells one hint word twice is not built at all. The position is spent either
@@ -12289,13 +12831,14 @@ static bool pcfg_pf_early (void)
   return (early != 0);
 }
 
-static pcfg_pf_t *pf_start (pcfg_global_t *pg, const u32 nworker, const bool amp)
+static pcfg_pf_t *pf_start (pcfg_global_t *pg, const u32 nworker, const bool amp, const u128 pos)
 {
   pcfg_pf_t *pf = (pcfg_pf_t *) hccalloc (1, sizeof (pcfg_pf_t));
 
   pf->pg   = pg;
   pf->held = -1;
   pf->amp  = amp;
+  pf->base = pos;
 
   pf->slots = PCFG_PF_SLOTS_DEF;
 
@@ -13928,7 +14471,17 @@ bool global_init (generic_global_ctx_t *global_ctx, MAYBE_UNUSED generic_thread_
 
   if ((pg->lookup != NULL) && (global_ctx->dev_enable == false)) lookup_report (global_ctx, pg);
 
-  if (global_ctx->dev_enable == false) pcfg_pick_workers (pg);
+  if (global_ctx->dev_enable == false)
+  {
+    if (omen_settle (global_ctx, pg, roots, pg->lvl_cost, pg->lvl_pref, pg->lvl_cnt) == false)
+    {
+      roots_free (roots, nroots);
+
+      return false;
+    }
+
+    pcfg_pick_workers (pg);
+  }
 
   // The escape is part of what the attack enumerates, so it belongs on the status line whichever
   // engine walks it, and it is no longer the host's alone.
@@ -13945,7 +14498,20 @@ bool global_init (generic_global_ctx_t *global_ctx, MAYBE_UNUSED generic_thread_
 
   pcfg_say_base (global_ctx, pg, scale, half);
 
-  roots_free (roots, nroots);
+  // The host engine has settled already. Only the device engine may still have to read the tables.
+
+  if ((pg->omen_stub == true) && (global_ctx->dev_enable == true)) pg->omen_roots = (pcfg_root_t *) hcmalloc (nroots * sizeof (pcfg_root_t));
+
+  if (pg->omen_roots != NULL)
+  {
+    memcpy (pg->omen_roots, roots, nroots * sizeof (pcfg_root_t));
+
+    pg->omen_nroots = nroots;
+  }
+  else
+  {
+    roots_free (roots, nroots);
+  }
 
   // What a brain has to tell apart is one attack's candidates from another's, and the values this was
   // built from are a summary of the grammar's shape rather than of its content. Keyspace, structure
@@ -14040,6 +14606,8 @@ void global_term (generic_global_ctx_t *global_ctx, MAYBE_UNUSED generic_thread_
 
   for (u32 i = 0; i < pg->omen_cnt; i++) omen_free (&pg->omen[i]);
 
+  omen_roots_free (pg);
+
   hcfree (pg->omen);
   hcfree (pg->omen_lvl);
   hcfree (pg->omen_lvl_save);
@@ -14096,6 +14664,8 @@ bool thread_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, generic_thread_
 
   if (pg == NULL) return true;
 
+  th->pos = pg->start;
+
   hint_seed (pg, th);
 
   const bool amp = global_ctx->dev_enable;
@@ -14105,9 +14675,7 @@ bool thread_init (MAYBE_UNUSED generic_global_ctx_t *global_ctx, generic_thread_
 
   if ((amp == true) && (pcfg_pf_early () == false)) return true;
 
-  th->pf = pf_start (pg, pg->threads, amp);
-
-  pf_reset (th->pf, th->pos);
+  th->pf = pf_start (pg, pg->threads, amp, th->pos);
 
   return true;
 }
@@ -14231,17 +14799,7 @@ static u32 omen_maxbytes (const pcfg_global_t *pg)
 
   for (u32 m = 0; m < pg->omen_cnt; m++)
   {
-    const pcfg_omen_t *om = &pg->omen[m];
-
-    u32 ipmax = 0;
-    u32 chmax = 0;
-    u32 kmax  = 0;
-
-    for (u32 i = 0; i < om->nip; i++)    if (om->ip_len[i]  > ipmax) ipmax = om->ip_len[i];
-    for (u32 e = 0; e < om->tr_cnt; e++) if (om->tr[e].clen > chmax) chmax = om->tr[e].clen;
-    for (u32 i = 0; i < om->ln_cnt; i++) if (om->ln_k[i]    > kmax)  kmax  = om->ln_k[i];
-
-    const u32 need = ipmax + (kmax * chmax);
+    const u32 need = pg->omen[m].maxbytes;
 
     if (need > most) most = need;
   }
@@ -14412,6 +14970,11 @@ static bool dev_to_host (generic_global_ctx_t *global_ctx, pcfg_global_t *pg, co
 
     build_index (pg);
   }
+
+  // The order was counted in base words until here and is counted in candidates from here on, so what
+  // --skip says about the escape is not what it said before.
+
+  if (omen_complete (global_ctx, pg, pg->omen_roots) == false) return false;
 
   pcfg_pick_workers (pg);
 
@@ -14926,9 +15489,15 @@ bool global_dev_init (generic_global_ctx_t *global_ctx, const u32 **pool, u64 *p
   // omen_words is the weights and the start sums. The small tables are inside need where they sit at
   // the front, and are not where they sit at the tail, so they are added here in that case only.
 
-  pg->pool_size = need + 8 + (omen_words * 4)
+  u64 pool_full = need + 8 + (omen_words * 4)
                 + (((pg->omen_dev == true) && (pg->omen_head_front == false)) ? (pg->omen_head_words * 4) : 0);
-  pg->pool_size = (pg->pool_size + (PCFG_POOL_ALIGN - 1)) & ~((u64) (PCFG_POOL_ALIGN - 1));
+
+  pool_full = (pool_full + (PCFG_POOL_ALIGN - 1)) & ~((u64) (PCFG_POOL_ALIGN - 1));
+
+  // Behind a stub the pool ends where the terminals do, and it is grown below if the tables turn out to
+  // be wanted. Every offset is laid out for the whole pool either way.
+
+  pg->pool_size = (pg->omen_stub == true) ? ((need + 8 + (PCFG_POOL_ALIGN - 1)) & ~((u64) (PCFG_POOL_ALIGN - 1))) : pool_full;
 
   pg->pool = (u32 *) hc_alloc_aligned (PCFG_POOL_ALIGN, pg->pool_size);
 
@@ -15270,10 +15839,32 @@ bool global_dev_init (generic_global_ctx_t *global_ctx, const u32 **pool, u64 *p
     return dev_to_host (global_ctx, pg, pool, pool_size, il_cnt, maxword, avg, front, step, varlen, probe);
   }
 
+  if (omen_settle (global_ctx, pg, pg->omen_roots, pg->ulvl_cost, pg->ulvl_pref, pg->ulvl_cnt) == false) return false;
+
+  if ((pg->omen_stub == false) && (pg->pool_size < pool_full))
+  {
+    u32 *pool_new = (u32 *) hc_alloc_aligned (PCFG_POOL_ALIGN, pool_full);
+
+    if (pool_new == NULL)
+    {
+      gerr (global_ctx, "the device pool wants %" PRIu64 " MiB and the host has none to give", pool_full / (1024 * 1024));
+
+      return false;
+    }
+
+    memset (pool_new, 0, pool_full);
+    memcpy (pool_new, pg->pool, pg->pool_size);
+
+    hc_free_aligned ((void **) &pg->pool);
+
+    pg->pool      = pool_new;
+    pg->pool_size = pool_full;
+  }
+
   // The OMEN tables go into the pool in the layout inc_types.h names, in two places: the small ones
   // at the front, where the directory is, and the weights and start sums at the tail.
 
-  if (pg->omen_dev == true)
+  if ((pg->omen_dev == true) && (pg->omen_stub == false))
   {
     u32 *dir = pg->pool + pg->omen_pool_base;
 
@@ -15862,9 +16453,7 @@ int thread_next_dev (generic_global_ctx_t *global_ctx, generic_thread_ctx_t *thr
 
   if ((th->pf == NULL) && (pg->threads > 0) && (pg->threads != PCFG_PF_WORKERS_AUTO))
   {
-    th->pf = pf_start (pg, pg->threads, true);
-
-    pf_reset (th->pf, th->pos);
+    th->pf = pf_start (pg, pg->threads, true, th->pos);
   }
 
   if ((th->pf != NULL) && (th->pf->amp == true)) return pf_next (th->pf, out_buf, out_size, cell, NULL);
