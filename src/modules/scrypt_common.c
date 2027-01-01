@@ -197,7 +197,7 @@ static u64 scrypt_candidate_v_size (const u32 scrypt_N, const u32 scrypt_r, cons
 
 // Appends a variant unless the list holds it already, or the count is zero.
 
-static u32 scrypt_tune_variant_add (tune_variant_t *variants, const u32 variants_cnt, const u32 variants_size, const u32 module_tune, const u32 kernel_accel, const double loop_launches)
+static u32 scrypt_tune_variant_add (tune_variant_t *variants, const u32 variants_cnt, const u32 variants_size, const u32 module_tune, const u32 kernel_accel, const double loop_launches, const u32 loop_iters)
 {
   if (kernel_accel == 0) return variants_cnt;
 
@@ -216,6 +216,7 @@ static u32 scrypt_tune_variant_add (tune_variant_t *variants, const u32 variants
   variants[variants_cnt].kernel_accel  = kernel_accel;
   variants[variants_cnt].loop_lanes    = loop_lanes;
   variants[variants_cnt].loop_launches = loop_launches;
+  variants[variants_cnt].loop_iters    = loop_iters;
 
   const u32 variants_new = variants_cnt + 1;
 
@@ -396,7 +397,7 @@ static u32 scrypt_tune_variants (const hashconfig_t *hashconfig, const user_opti
 
       const u32 tune = t | ((lanes4 == true) ? SCRYPT_TUNE_LANES4 : 0);
 
-      variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, accel, loop_launches);
+      variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, accel, loop_launches, N_max);
 
       if (search == true)
       {
@@ -412,7 +413,7 @@ static u32 scrypt_tune_variants (const hashconfig_t *hashconfig, const user_opti
 
           const u32 step = (accel_q >= wave) ? wave : unit;
 
-          variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, accel_q - (accel_q % step), loop_launches);
+          variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, accel_q - (accel_q % step), loop_launches, N_max);
         }
       }
 
@@ -440,7 +441,7 @@ static u32 scrypt_tune_variants (const hashconfig_t *hashconfig, const user_opti
 
     const u32 tune = t | ((coop == true) ? SCRYPT_TUNE_LANES4 : 0);
 
-    variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, 1, 1.0);
+    variants_cnt = scrypt_tune_variant_add (variants, variants_cnt, variants_size, tune, 1, 1.0, MIN (scrypt_N, 2048));
   }
 
   scrypt_tune_variants_selftest_first (variants, variants_cnt);
