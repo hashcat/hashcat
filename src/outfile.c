@@ -889,6 +889,21 @@ int outfile_write (hashcat_ctx_t *hashcat_ctx, const char *out_buf, const int ou
   outfile_ctx_t        *outfile_ctx  = hashcat_ctx->outfile_ctx;
   status_ctx_t         *status_ctx   = hashcat_ctx->status_ctx;
 
+  // With --show the password comes as the potfile has it, which can be in $HEX[] format. The plain
+  // field prints that as it is, but a hex field has to hold the bytes of the password itself.
+
+  const u8 *hexplain_ptr = plain_ptr;
+
+  u32 hexplain_len = plain_len;
+
+  u8 unhex_buf[HCBUFSIZ_TINY];
+
+  if ((user_options->show == true) && (is_hexify (plain_ptr, plain_len) == true))
+  {
+    hexplain_ptr = unhex_buf;
+    hexplain_len = (u32) exec_unhexify (plain_ptr, plain_len, unhex_buf, sizeof (unhex_buf));
+  }
+
   int tmp_len = 0;
 
   if (outfile_ctx->outfile_json == true)
@@ -916,7 +931,7 @@ int outfile_write (hashcat_ctx_t *hashcat_ctx, const char *out_buf, const int ou
       json_kv_hex (&js, "hash_hex", (const unsigned char *) out_buf, (size_t) out_len);
     }
 
-    json_kv_hex (&js, "password_hex", plain_ptr, (size_t) plain_len);
+    json_kv_hex (&js, "password_hex", hexplain_ptr, (size_t) hexplain_len);
 
     json_object_end (&js);
 
@@ -1033,7 +1048,7 @@ int outfile_write (hashcat_ctx_t *hashcat_ctx, const char *out_buf, const int ou
 
     if (outfile_format & OUTFILE_FMT_HEXPLAIN)
     {
-      tmp_len = hc_append_hexify (tmp_buf, tmp_len, HCBUFSIZ_LARGE, plain_ptr, (int) plain_len);
+      tmp_len = hc_append_hexify (tmp_buf, tmp_len, HCBUFSIZ_LARGE, hexplain_ptr, (int) hexplain_len);
 
       if (outfile_format & (OUTFILE_FMT_CRACKPOS))
       {
