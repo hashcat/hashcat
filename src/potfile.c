@@ -1742,33 +1742,7 @@ int potfile_handle_show (hashcat_ctx_t *hashcat_ctx)
 
         tmp_buf[0] = 0;
 
-        // special case for collider modes: we do not use the $HEX[] format within the hash itself
-        // therefore we need to convert the $HEX[] password into hexadecimal (without "$HEX[" and "]")
-
-        bool is_collider_hex_password = false;
-
-        if (hashconfig->opts_type & OPTS_TYPE_PT_ALWAYS_HEXIFY)
-        {
-          if (is_hexify ((u8 *) hash->pw_buf, hash->pw_len) == true)
-          {
-            is_collider_hex_password = true;
-          }
-        }
-
-        int tmp_len = 0;
-
-        if (is_collider_hex_password == true)
-        {
-          u8 pass_unhexified[HCBUFSIZ_SMALL] = { 0 };
-
-          const size_t pass_unhexified_len = exec_unhexify ((u8 *) hash->pw_buf, hash->pw_len, pass_unhexified, sizeof (pass_unhexified));
-
-          tmp_len = outfile_write (hashcat_ctx, (char *) out_buf, out_len, pass_unhexified, (u32) pass_unhexified_len, 0, username, user_len, true, (char *) tmp_buf);
-        }
-        else
-        {
-          tmp_len = outfile_write (hashcat_ctx, (char *) out_buf, out_len, (u8 *) hash->pw_buf, hash->pw_len, 0, username, user_len, true, (char *) tmp_buf);
-        }
+        const int tmp_len = outfile_write (hashcat_ctx, (char *) out_buf, out_len, (u8 *) hash->pw_buf, hash->pw_len, 0, username, user_len, true, (char *) tmp_buf);
 
         //EVENT_DATA (EVENT_POTFILE_HASH_SHOW, tmp_buf, tmp_len);
 
