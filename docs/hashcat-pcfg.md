@@ -587,6 +587,14 @@ The resulting candidate sets match the original generator. Every level was compa
 
 The corresponding tables consume memory and are built at startup: 18 MiB for a ruleset trained on a small corpus, 434 MiB for the largest one tried here. The line above reports the requirement before the build starts.
 
+A run whose `--skip` starts behind the last OMEN level never reads those tables, so it leaves them out once their summary is in the cache. The first run of a ruleset writes that summary, a file of about a kilobyte ending in `.omen` beside the unit tables, and machines that share a `--cache-path` share it. The keyspace and every position stay the same. The run says so:
+
+```
+pcfg: OMEN tables left out, the escape ends at position 6197209 and this run starts behind it
+```
+
+`cache=0` keeps the tables in every run.
+
 The device engine described in section 7.3 receives a Cartesian product: a few independent lists, and a candidate is one entry from each. An OMEN guess has a different structure, because each character it writes decides which characters may follow, so it does not factor into independent lists. That is why the fast path went without it for as long as it did, and walking the trellis inside the kernel is what replaces that.
 
 **On a fast hash the card walks it.** The kernel walks the trellis itself, out of tables packed into the same pool it reads the terminals from, and the host walks that same order from the same source file, so a crack is reported as the guess that produced it rather than as the base word the card started from.
