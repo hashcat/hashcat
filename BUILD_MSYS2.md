@@ -23,20 +23,24 @@ Tested on Windows 11 23H2 x64
 
      ```sh
      export _GW="mingw-w64-x86_64"
-     pacman -S --needed git make gcc python3 $_GW-clang $_GW-rustup $_GW-toolchain $_GW-llvm $_GW-lld
+     pacman -S --needed git make gcc python3 $_GW-clang $_GW-toolchain $_GW-llvm $_GW-lld mingw-w64-ucrt-x86_64-rustup
      ```
 
-5. **Ensure MinGW toolchain is first on PATH for this session:**
+     MSYS2 has no `rustup` package for MINGW64, so this installs the one for UCRT64.
+
+5. **Ensure MinGW toolchain is first on PATH for this session, and `rustup` last:**
 
    ```sh
-   export PATH="/mingw64/bin:$PATH"
+   export PATH="/mingw64/bin:$PATH:/ucrt64/bin"
    ```
 
 6. **Set up Rust:**
 
    ```sh
-   rustup default stable && rustup target add x86_64-pc-windows-gnu
+   rustup default stable-x86_64-pc-windows-gnu
    ```
+
+   On Windows, `stable` alone selects the MSVC toolchain, which needs Visual Studio.
 
 ## Build
 

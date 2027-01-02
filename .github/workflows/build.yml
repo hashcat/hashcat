@@ -121,7 +121,6 @@ jobs:
             mingw-w64-x86_64-clang
             mingw-w64-x86_64-lld
             mingw-w64-x86_64-llvm
-            mingw-w64-x86_64-rustup
             mingw-w64-x86_64-toolchain
             python3
 
@@ -131,12 +130,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang lld llvm
 
+      # The runner image comes with rustup. The msys2 shell does not inherit the PATH of the runner, so
+      # the two steps that need it add its folder.
+
       - name: Setup Rustup (Windows only)
         if: matrix.os_name_lowercase == 'windows'
         shell: msys2 {0}
         env:
           PATH: /mingw64/bin:$PATH
         run: |
+          export PATH="$PATH:$(cygpath -u "$USERPROFILE")/.cargo/bin"
           rustup default stable
           rustup target add x86_64-pc-windows-gnu
 
@@ -147,6 +150,7 @@ jobs:
           SHARED: ${{ matrix.shared }}
           PATH: /mingw64/bin:$PATH
         run: |
+          export PATH="$PATH:$(cygpath -u "$USERPROFILE")/.cargo/bin"
           make ENABLE_LTO=0 CC=clang CXX=clang++
           bash tools/test_package.sh . --no-device
 
