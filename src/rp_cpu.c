@@ -702,7 +702,11 @@ static int mangle_chr_shiftr (char arr[RP_PASSWORD_SIZE], int arr_len, int upos)
 {
   if (upos >= arr_len) return arr_len;
 
-  arr[upos] >>= 1;
+  // unsigned, as on the device. A signed char would keep its top bit
+
+  const u8 b = (u8) arr[upos];
+
+  arr[upos] = b >> 1;
 
   return arr_len;
 }
