@@ -29,7 +29,7 @@ def module_test_properties():
   }
 
 
-# Telegram Desktop >= 2.1.14. PBKDF2-HMAC-SHA512 over the salt derives a 136 byte auth key. From it
+# Telegram Desktop >= 2.1.14 < 7.3.0. PBKDF2-HMAC-SHA512 over the salt derives a 136 byte auth key. From it
 # and the message key a per message AES-256 key and IV are built, and the message is AES-IGE
 # en/decrypted. AES-IGE is not in a stdlib, so it is done on top of ECB.
 
